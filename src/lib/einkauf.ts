@@ -1,5 +1,5 @@
 import { tageZwischen, type Tag } from './datum';
-import type { Basiseinheit, Zutat } from './katalog';
+import type { Basiseinheit, Rezeptzutat, Zutat } from './katalog';
 import { basismengeFuer, portionsfaktor } from './mengen';
 import type { Rezept } from './rezepte';
 import { istVorhanden } from './vorrat';
@@ -65,7 +65,11 @@ export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
       if (!zutat) {
         continue;
       }
-      const basis = basismengeFuer(zutat, zeile, faktor);
+      const basis = sichereBasismenge(zutat, zeile, faktor);
+      if (basis === 'unberechenbar') {
+        // Steht in nichtBerechenbar und wird dem Nutzer genannt, statt die ganze Liste abzubrechen.
+        continue;
+      }
       const posten = summe.get(zutat.id) ?? { zutat, menge: null, einheit: zutat.basis_einheit, rezepte: [] };
       if (basis) {
         posten.menge = (posten.menge ?? 0) + basis.menge;
@@ -97,6 +101,50 @@ export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
       (a, b) =>
         rang(a.zutat.abteilung) - rang(b.zutat.abteilung) || a.zutat.name.localeCompare(b.zutat.name, 'de')
     );
+}
+
+function sichereBasismenge(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
+  try {
+    return basismengeFuer(zutat, zeile, faktor);
+  } catch {
+    return 'unberechenbar' as const;
+  }
+}
+
+export type Luecke = {
+  schluessel: string;
+  /** Kennung der Zutat, wie sie im Rezept steht. */
+  kennung: string;
+  rezept: string;
+};
+
+/**
+ * Zutatenzeilen im Zeitraum, die die Liste nicht berechnen kann: Die Zutat gibt es im Katalog
+ * nicht mehr, oder ihre Einheit lässt sich nach einer Katalogänderung nicht mehr umrechnen.
+ * Die App nennt sie auf der Einkaufsliste, damit nichts stillschweigend fehlt.
+ */
+export function nichtBerechenbar(anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezeptNach' | 'katalog' | 'von' | 'bis'>): Luecke[] {
+  const liste = new Map<string, Luecke>();
+  for (const eintrag of anfrage.plan) {
+    if (eintrag.gekocht || !eintrag.rezeptId) {
+      continue;
+    }
+    if (tageZwischen(anfrage.von, eintrag.datum) < 0 || tageZwischen(eintrag.datum, anfrage.bis) < 0) {
+      continue;
+    }
+    const rezept = anfrage.rezeptNach.get(eintrag.rezeptId);
+    if (!rezept) {
+      continue;
+    }
+    for (const zeile of rezept.zutaten) {
+      const zutat = anfrage.katalog.get(zeile.zutat_id);
+      if (!zutat || sichereBasismenge(zutat, zeile, 1) === 'unberechenbar') {
+        const schluessel = `${rezept.id}:${zeile.zutat_id}`;
+        liste.set(schluessel, { schluessel, kennung: zutat?.name ?? zeile.zutat_id, rezept: rezept.titel });
+      }
+    }
+  }
+  return [...liste.values()];
 }
 
 export type FreierPosten = {

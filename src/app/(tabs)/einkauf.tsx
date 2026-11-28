@@ -14,6 +14,7 @@ import {
   haeufigGekauft,
   mitHaken,
   nachAbteilung,
+  nichtBerechenbar,
   planeAbschluss,
 } from '@/lib/einkauf';
 import { formatiereMenge, zutatName } from '@/lib/mengen';
@@ -47,6 +48,7 @@ export default function Einkauf() {
   const bis = plusTage(heute, tage - 1);
   const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis });
   const posten = mitHaken(berechnet, zustand.einkaufAbgehakt);
+  const luecken = nichtBerechenbar({ plan: zustand.plan, rezeptNach, katalog, von: heute, bis });
   const gruppen = nachAbteilung(posten);
   // Der Abschluss richtet sich nach den gespeicherten Haken, nicht nach dem gewählten Zeitraum.
   const abschluss = useMemo(
@@ -108,7 +110,18 @@ export default function Einkauf() {
         onPress={() => router.push({ pathname: '/vorrat', params: { tage: String(tage) } })}
       />
 
-      {posten.length === 0 && frei.length === 0 ? (
+      {luecken.length > 0 ? (
+        <Karte style={styles.block}>
+          <Text style={styles.textFett}>{de.einkauf.lueckenTitel}</Text>
+          {luecken.map((luecke) => (
+            <Text key={luecke.schluessel} style={styles.hinweis}>
+              {de.einkauf.luecke(luecke.kennung, luecke.rezept)}
+            </Text>
+          ))}
+        </Karte>
+      ) : null}
+
+      {posten.length === 0 && frei.length === 0 && luecken.length === 0 ? (
         <Karte style={styles.block}>
           <Text style={styles.textFett}>{hatGeplantes ? de.einkauf.allesDa : de.einkauf.leer}</Text>
           {hatGeplantes ? null : <Text style={styles.hinweis}>{de.einkauf.leerTipp}</Text>}
@@ -126,7 +139,8 @@ export default function Einkauf() {
                   titel={menge === null ? p.zutat.name : zutatName(p.zutat, menge, p.einheit)}
                   zusatz={
                     p.schonAbgehakt === undefined
-                      ? de.einkauf.fuer(p.rezepte.join(', '))
+                      ? de.einkauf.fuer(p.rezepte.join(', ')) +
+                        (p.zutat.stueck_inhalt ? de.einkauf.jeStueck(p.zutat.stueck_inhalt) : '')
                       : de.einkauf.nochDazu(formatiereMenge(p.zutat, p.schonAbgehakt, p.einheit))
                   }
                   rechts={menge === null ? de.einkauf.nachGeschmack : formatiereMenge(p.zutat, menge, p.einheit)}

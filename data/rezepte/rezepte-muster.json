@@ -418,7 +418,7 @@
         },
         {
           "text": "Feta mit einer Gabel zerdrücken und mit dem Gemüse vermengen.",
-          "tipp": "Dazu passt Fladenbrot, für Keto einfach weglassen."
+          "tipp": "Dazu passt Fladenbrot."
         }
       ]
     },
@@ -642,6 +642,11 @@
           "zutat_id": "salz",
           "menge": 0,
           "einheit": "nach Geschmack"
+        },
+        {
+          "zutat_id": "muskatnuss",
+          "menge": 1,
+          "einheit": "Prise"
         }
       ],
       "schritte": [

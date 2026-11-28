@@ -144,6 +144,11 @@
           "zutat_id": "kreuzkuemmel",
           "menge": 1,
           "einheit": "TL"
+        },
+        {
+          "zutat_id": "salz",
+          "menge": 0,
+          "einheit": "nach Geschmack"
         }
       ],
       "schritte": [
@@ -162,7 +167,7 @@
           "timer_sekunden": 180
         },
         {
-          "text": "Blumenkohlreis unterheben und 5 Minuten braten, bis er gar ist, aber noch Biss hat.",
+          "text": "Blumenkohlreis unterheben und 5 Minuten braten, bis er gar ist, aber noch Biss hat. Mit Salz abschmecken.",
           "timer_sekunden": 300,
           "tipp": "Ohne Deckel braten, sonst wird der Blumenkohl matschig."
         }
@@ -922,7 +927,7 @@
       ],
       "schritte": [
         {
-          "text": "Quark, Eier, Haferflocken, Backpulver, Zimt und die zerdrückte Banane zu einem Teig verrühren."
+          "text": "Die Hälfte der Bananen zerdrücken und mit Quark, Eiern, Haferflocken, Backpulver und Zimt zu einem Teig verrühren."
         },
         {
           "text": "5 Minuten quellen lassen.",
@@ -934,7 +939,7 @@
           "tipp": "Erst wenden, wenn sich oben kleine Bläschen zeigen."
         },
         {
-          "text": "Mit der zweiten Banane in Scheiben servieren."
+          "text": "Die übrigen Bananen in Scheiben schneiden und zu den Pfannkuchen servieren."
         }
       ]
     },

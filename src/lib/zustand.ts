@@ -343,12 +343,29 @@ export function ausGespeichertem(roh: unknown): Zustand {
       kochwelt:
         typeof einstellungen.kochwelt === 'string' ? einstellungen.kochwelt : STARTZUSTAND.einstellungen.kochwelt,
     },
-    rezeptstatus:
-      daten.rezeptstatus && typeof daten.rezeptstatus === 'object' ? { ...daten.rezeptstatus } : {},
+    rezeptstatus: eintraege(daten.rezeptstatus, (wert): Rezeptstatus | null =>
+      wert && typeof wert === 'object' && !Array.isArray(wert)
+        ? {
+            ...((wert as Rezeptstatus).magIchNicht ? { magIchNicht: true } : {}),
+            ...(typeof (wert as Rezeptstatus).zuletztGekocht === 'string' &&
+            TAG_MUSTER.test((wert as Rezeptstatus).zuletztGekocht as string)
+              ? { zuletztGekocht: (wert as Rezeptstatus).zuletztGekocht }
+              : {}),
+          }
+        : null
+    ),
     plan: Array.isArray(daten.plan)
       ? daten.plan.map(pruefePlaneintrag).filter((e): e is Planeintrag => e !== null)
       : [],
-    vorrat: daten.vorrat && typeof daten.vorrat === 'object' ? { ...daten.vorrat } : {},
+    vorrat: eintraege(daten.vorrat, (wert): Vorratseintrag | null => {
+      if (!wert || typeof wert !== 'object' || Array.isArray(wert)) {
+        return null;
+      }
+      const eintrag = wert as Partial<Vorratseintrag>;
+      const gekauftAm =
+        typeof eintrag.gekauftAm === 'string' && TAG_MUSTER.test(eintrag.gekauftAm) ? eintrag.gekauftAm : undefined;
+      return { vorhanden: Boolean(eintrag.vorhanden), ...(gekauftAm ? { gekauftAm } : {}) };
+    }),
     einkaufAbgehakt:
       daten.einkaufAbgehakt && typeof daten.einkaufAbgehakt === 'object'
         ? Object.fromEntries(
@@ -363,7 +380,18 @@ export function ausGespeichertem(roh: unknown): Zustand {
           .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())
           .map((e) => ({ id: e.id, text: e.text, abgehakt: Boolean(e.abgehakt) }))
       : [],
-    kaufzaehler: daten.kaufzaehler && typeof daten.kaufzaehler === 'object' ? { ...daten.kaufzaehler } : {},
+    kaufzaehler: eintraege(daten.kaufzaehler, (wert): { name: string; zahl: number } | null => {
+      const eintrag = wert as { name?: unknown; zahl?: unknown } | null;
+      return eintrag &&
+        typeof eintrag === 'object' &&
+        typeof eintrag.name === 'string' &&
+        eintrag.name.trim() &&
+        typeof eintrag.zahl === 'number' &&
+        Number.isFinite(eintrag.zahl) &&
+        eintrag.zahl > 0
+        ? { name: eintrag.name, zahl: eintrag.zahl }
+        : null;
+    }),
     timer: Array.isArray(daten.timer)
       ? daten.timer
           .filter(
@@ -393,6 +421,21 @@ export function ausGespeichertem(roh: unknown): Zustand {
           }
         : {},
   };
+}
+
+/** Prüft eine gespeicherte Tabelle Eintrag für Eintrag. Kaputte Einträge fallen weg, der Rest bleibt. */
+function eintraege<T>(roh: unknown, pruefe: (wert: unknown) => T | null): Record<string, T> {
+  if (!roh || typeof roh !== 'object' || Array.isArray(roh)) {
+    return {};
+  }
+  const ergebnis: Record<string, T> = {};
+  for (const [schluessel, wert] of Object.entries(roh as Record<string, unknown>)) {
+    const geprueft = pruefe(wert);
+    if (geprueft !== null) {
+      ergebnis[schluessel] = geprueft;
+    }
+  }
+  return ergebnis;
 }
 
 function gleicherTimer(a: { rezeptId: string; schritt: number }, b: { rezeptId: string; schritt: number }) {

@@ -13,9 +13,14 @@ type Props = {
   art: 'klein' | 'gross';
 };
 
+/** Ob es zu diesem Rezept ein mitgeliefertes Bild gibt. */
+export function hatRezeptbild(rezeptId: string): boolean {
+  return rezeptId in REZEPTBILDER;
+}
+
 /**
  * Bild zu einem Rezept. Fehlt das Bild, steht ein Platzhalter in der Farbwelt:
- * klein mit dem Schwerpunkt, groß mit der Kochfigur. Das Bild ist Schmuck, der Titel steht daneben.
+ * klein mit dem Schwerpunkt (eigene Rezepte ohne Schwerpunkt mit der Kochfigur), groß mit der Kochfigur. Das Bild ist Schmuck, der Titel steht daneben.
  */
 export function Rezeptbild({ rezept, art }: Props) {
   const farben = useFarben();
@@ -39,10 +44,10 @@ export function Rezeptbild({ rezept, art }: Props) {
       style={[rahmen, styles.platzhalter, { backgroundColor: farben.ton }]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
-      {art === 'klein' ? (
+      {art === 'klein' && rezept.schwerpunkt[0] ? (
         <Text style={[styles.marke, { color: farben.primaer }]}>{rezept.schwerpunkt[0] ?? ''}</Text>
       ) : (
-        <Kochfigur style={styles.figur} />
+        <Kochfigur style={art === 'klein' ? styles.figurKlein : styles.figur} />
       )}
     </View>
   );
@@ -72,5 +77,9 @@ const styles = StyleSheet.create({
   figur: {
     width: 96,
     height: 96,
+  },
+  figurKlein: {
+    width: 48,
+    height: 48,
   },
 });

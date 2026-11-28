@@ -4,6 +4,7 @@
   {
    "id": "apfel",
    "name": "Apfel",
+   "name_mehrzahl": "Äpfel",
    "abteilung": "Obst",
    "basis_einheit": "Stück",
    "umrechnung": {},
@@ -23,6 +24,7 @@
   {
    "id": "avocado",
    "name": "Avocado",
+   "name_mehrzahl": "Avocados",
    "abteilung": "Obst",
    "basis_einheit": "Stück",
    "umrechnung": {},
@@ -320,6 +322,7 @@
    "name": "Ingwer",
    "abteilung": "Gemüse",
    "basis_einheit": "Stück",
+   "stueck_name": "Stück",
    "umrechnung": {},
    "rundung": "halb",
    "immer_im_haus": false,
@@ -447,6 +450,7 @@
   {
    "id": "limette",
    "name": "Limette",
+   "name_mehrzahl": "Limetten",
    "abteilung": "Obst",
    "basis_einheit": "Stück",
    "umrechnung": {},
@@ -732,6 +736,7 @@
   {
    "id": "romanasalat-herz",
    "name": "Romanasalat (Herz)",
+   "name_mehrzahl": "Romanasalat (Herzen)",
    "abteilung": "Gemüse",
    "basis_einheit": "Stück",
    "umrechnung": {},
@@ -783,6 +788,7 @@
   {
    "id": "salatgurke",
    "name": "Salatgurke",
+   "name_mehrzahl": "Salatgurken",
    "abteilung": "Gemüse",
    "basis_einheit": "Stück",
    "umrechnung": {},

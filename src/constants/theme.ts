@@ -4,6 +4,8 @@
  * kommen die übrigen Figuren dazu, bis dahin gilt der Kürbis.
  */
 
+import { de } from '@/i18n/de';
+
 export const Basis = {
   hintergrund: '#FAF6F0',
   flaeche: '#FFFFFF',
@@ -17,12 +19,12 @@ export type FigurId = 'kuerbis' | 'pilz' | 'olive' | 'pflaume' | 'kartoffel' | '
 
 /** Die sechs Kochfiguren in der Reihenfolge der Auswahl. */
 export const Kochfiguren: readonly { id: FigurId; name: string }[] = [
-  { id: 'kuerbis', name: 'Kürbis' },
-  { id: 'pilz', name: 'Pilz' },
-  { id: 'olive', name: 'Olive' },
-  { id: 'pflaume', name: 'Pflaume' },
-  { id: 'kartoffel', name: 'Kartoffel' },
-  { id: 'avocado', name: 'Avocado' },
+  { id: 'kuerbis', name: de.koch.figuren.kuerbis },
+  { id: 'pilz', name: de.koch.figuren.pilz },
+  { id: 'olive', name: de.koch.figuren.olive },
+  { id: 'pflaume', name: de.koch.figuren.pflaume },
+  { id: 'kartoffel', name: de.koch.figuren.kartoffel },
+  { id: 'avocado', name: de.koch.figuren.avocado },
 ];
 
 export type Kochwelt = {
@@ -53,8 +55,8 @@ export const Kochwelten = {
   'kuerbis-1': {
     id: 'kuerbis-1',
     figur: 'kuerbis',
-    name: 'Kürbis 1',
-    farbnamen: 'Petrolblau und Kürbisorange',
+    name: de.koch.welten['kuerbis-1'].name,
+    farbnamen: de.koch.welten['kuerbis-1'].farben,
     primaer: '#1F5C70',
     aufPrimaer: '#FFFFFF',
     akzent: '#D2691E',
@@ -63,8 +65,8 @@ export const Kochwelten = {
   'kuerbis-2': {
     id: 'kuerbis-2',
     figur: 'kuerbis',
-    name: 'Kürbis 2',
-    farbnamen: 'Tannengrün und Kürbisorange',
+    name: de.koch.welten['kuerbis-2'].name,
+    farbnamen: de.koch.welten['kuerbis-2'].farben,
     primaer: '#3C5743',
     aufPrimaer: '#FFFFFF',
     akzent: '#D2691E',
@@ -73,8 +75,8 @@ export const Kochwelten = {
   'kuerbis-3': {
     id: 'kuerbis-3',
     figur: 'kuerbis',
-    name: 'Kürbis 3',
-    farbnamen: 'Kürbisorange und Petrolblau',
+    name: de.koch.welten['kuerbis-3'].name,
+    farbnamen: de.koch.welten['kuerbis-3'].farben,
     primaer: '#A7521A',
     aufPrimaer: '#FFFFFF',
     akzent: '#1F5C70',
@@ -83,8 +85,8 @@ export const Kochwelten = {
   'pilz-1': {
     id: 'pilz-1',
     figur: 'pilz',
-    name: 'Pilz 1',
-    farbnamen: 'Tannengrün und Terrakotta',
+    name: de.koch.welten['pilz-1'].name,
+    farbnamen: de.koch.welten['pilz-1'].farben,
     primaer: '#3C5743',
     aufPrimaer: '#FFFFFF',
     akzent: '#B8552F',
@@ -93,8 +95,8 @@ export const Kochwelten = {
   'pilz-2': {
     id: 'pilz-2',
     figur: 'pilz',
-    name: 'Pilz 2',
-    farbnamen: 'Petrolblau und Orange',
+    name: de.koch.welten['pilz-2'].name,
+    farbnamen: de.koch.welten['pilz-2'].farben,
     primaer: '#1F5C70',
     aufPrimaer: '#FFFFFF',
     akzent: '#C9743A',
@@ -103,8 +105,8 @@ export const Kochwelten = {
   'pilz-3': {
     id: 'pilz-3',
     figur: 'pilz',
-    name: 'Pilz 3',
-    farbnamen: 'Kakao und Petrolblau',
+    name: de.koch.welten['pilz-3'].name,
+    farbnamen: de.koch.welten['pilz-3'].farben,
     primaer: '#6F4A36',
     aufPrimaer: '#FFFFFF',
     akzent: '#2A6B80',
@@ -113,8 +115,8 @@ export const Kochwelten = {
   'olive-1': {
     id: 'olive-1',
     figur: 'olive',
-    name: 'Olive 1',
-    farbnamen: 'Olivgrün und Terrakotta',
+    name: de.koch.welten['olive-1'].name,
+    farbnamen: de.koch.welten['olive-1'].farben,
     primaer: '#4E6B35',
     aufPrimaer: '#FFFFFF',
     akzent: '#B8552F',
@@ -123,8 +125,8 @@ export const Kochwelten = {
   'olive-2': {
     id: 'olive-2',
     figur: 'olive',
-    name: 'Olive 2',
-    farbnamen: 'Tomatenrot und Olivgrün',
+    name: de.koch.welten['olive-2'].name,
+    farbnamen: de.koch.welten['olive-2'].farben,
     primaer: '#A8432F',
     aufPrimaer: '#FFFFFF',
     akzent: '#4E6B35',
@@ -133,8 +135,8 @@ export const Kochwelten = {
   'olive-3': {
     id: 'olive-3',
     figur: 'olive',
-    name: 'Olive 3',
-    farbnamen: 'Tannengrün und Koralle',
+    name: de.koch.welten['olive-3'].name,
+    farbnamen: de.koch.welten['olive-3'].farben,
     primaer: '#3C5743',
     aufPrimaer: '#FFFFFF',
     akzent: '#D4674C',
@@ -143,8 +145,8 @@ export const Kochwelten = {
   'pflaume-1': {
     id: 'pflaume-1',
     figur: 'pflaume',
-    name: 'Pflaume 1',
-    farbnamen: 'Pflaumenblau und Orange',
+    name: de.koch.welten['pflaume-1'].name,
+    farbnamen: de.koch.welten['pflaume-1'].farben,
     primaer: '#3E447F',
     aufPrimaer: '#FFFFFF',
     akzent: '#C9743A',
@@ -153,8 +155,8 @@ export const Kochwelten = {
   'pflaume-2': {
     id: 'pflaume-2',
     figur: 'pflaume',
-    name: 'Pflaume 2',
-    farbnamen: 'Pflaumenblau und Senfgelb',
+    name: de.koch.welten['pflaume-2'].name,
+    farbnamen: de.koch.welten['pflaume-2'].farben,
     primaer: '#3E447F',
     aufPrimaer: '#FFFFFF',
     akzent: '#B4861E',
@@ -163,8 +165,8 @@ export const Kochwelten = {
   'pflaume-3': {
     id: 'pflaume-3',
     figur: 'pflaume',
-    name: 'Pflaume 3',
-    farbnamen: 'Orange und Pflaumenblau',
+    name: de.koch.welten['pflaume-3'].name,
+    farbnamen: de.koch.welten['pflaume-3'].farben,
     primaer: '#A7521A',
     aufPrimaer: '#FFFFFF',
     akzent: '#3E447F',
@@ -173,8 +175,8 @@ export const Kochwelten = {
   'kartoffel-1': {
     id: 'kartoffel-1',
     figur: 'kartoffel',
-    name: 'Kartoffel 1',
-    farbnamen: 'Petrolblau und Ocker',
+    name: de.koch.welten['kartoffel-1'].name,
+    farbnamen: de.koch.welten['kartoffel-1'].farben,
     primaer: '#1F5C70',
     aufPrimaer: '#FFFFFF',
     akzent: '#B07F2A',
@@ -183,8 +185,8 @@ export const Kochwelten = {
   'kartoffel-2': {
     id: 'kartoffel-2',
     figur: 'kartoffel',
-    name: 'Kartoffel 2',
-    farbnamen: 'Tannengrün und Orange',
+    name: de.koch.welten['kartoffel-2'].name,
+    farbnamen: de.koch.welten['kartoffel-2'].farben,
     primaer: '#3C5743',
     aufPrimaer: '#FFFFFF',
     akzent: '#C9743A',
@@ -193,8 +195,8 @@ export const Kochwelten = {
   'kartoffel-3': {
     id: 'kartoffel-3',
     figur: 'kartoffel',
-    name: 'Kartoffel 3',
-    farbnamen: 'Tintenblau und Ocker',
+    name: de.koch.welten['kartoffel-3'].name,
+    farbnamen: de.koch.welten['kartoffel-3'].farben,
     primaer: '#2B4A78',
     aufPrimaer: '#FFFFFF',
     akzent: '#B07F2A',
@@ -203,8 +205,8 @@ export const Kochwelten = {
   'avocado-1': {
     id: 'avocado-1',
     figur: 'avocado',
-    name: 'Avocado 1',
-    farbnamen: 'Tannengrün und Orange',
+    name: de.koch.welten['avocado-1'].name,
+    farbnamen: de.koch.welten['avocado-1'].farben,
     primaer: '#3C5743',
     aufPrimaer: '#FFFFFF',
     akzent: '#C9743A',
@@ -213,8 +215,8 @@ export const Kochwelten = {
   'avocado-2': {
     id: 'avocado-2',
     figur: 'avocado',
-    name: 'Avocado 2',
-    farbnamen: 'Avocadogrün und Koralle',
+    name: de.koch.welten['avocado-2'].name,
+    farbnamen: de.koch.welten['avocado-2'].farben,
     primaer: '#4A7038',
     aufPrimaer: '#FFFFFF',
     akzent: '#D4674C',
@@ -223,8 +225,8 @@ export const Kochwelten = {
   'avocado-3': {
     id: 'avocado-3',
     figur: 'avocado',
-    name: 'Avocado 3',
-    farbnamen: 'Terrakotta und Avocadogrün',
+    name: de.koch.welten['avocado-3'].name,
+    farbnamen: de.koch.welten['avocado-3'].farben,
     primaer: '#AB4F2C',
     aufPrimaer: '#FFFFFF',
     akzent: '#4A7038',

@@ -27,7 +27,20 @@ const ordner = new URL('assets/images/rezepte/', wurzel);
 const prompts = JSON.parse(readFileSync(new URL('data/bildprompts.json', wurzel), 'utf8'));
 const argumente = process.argv.slice(2);
 const probe = argumente.includes('--probe');
-const nur = argumente.includes('--nur') ? argumente[argumente.indexOf('--nur') + 1] : undefined;
+const nurGesetzt = argumente.includes('--nur');
+const nur = nurGesetzt ? argumente[argumente.indexOf('--nur') + 1] : undefined;
+
+// Unvollständige oder unbekannte Argumente enden vor dem ersten Aufruf, der Geld kostet.
+const bekannt = new Set(['--probe', '--nur']);
+const unbekannt = argumente.filter((a, i) => !bekannt.has(a) && !(nurGesetzt && i === argumente.indexOf('--nur') + 1));
+if (unbekannt.length > 0) {
+  console.error(`Unbekanntes Argument: ${unbekannt.join(' ')}`);
+  process.exit(1);
+}
+if (nurGesetzt && (!nur || nur.startsWith('--'))) {
+  console.error('Nach --nur fehlt die Kennung des Rezepts, zum Beispiel: npm run bilder -- --nur shakshuka-feta');
+  process.exit(1);
+}
 
 if (nur && !prompts.motive[nur]) {
   console.error(`Kein Motiv für „${nur}“ in data/bildprompts.json.`);
@@ -57,6 +70,17 @@ function findeBild(wert) {
   return undefined;
 }
 
+/** Status und Meldung aus dem Fehlerobjekt der API, auf eine Zeile gekürzt. Sonst nichts. */
+function fehlertext(text) {
+  try {
+    const fehler = JSON.parse(text)?.error;
+    const teile = [fehler?.status, fehler?.message].filter((teil) => typeof teil === 'string');
+    return teile.length > 0 ? `, ${teile.join(': ').replace(/\s+/g, ' ').slice(0, 300)}` : '';
+  } catch {
+    return '';
+  }
+}
+
 console.log(`${offen.length} Bild(er) zu erzeugen, Modell ${MODELL}.`);
 // Nach einem Netzaufruf nie process.exit rufen: Unter Windows bricht Node dann mit einer
 // Assertion in libuv ab. Stattdessen den Rückgabewert setzen und normal auslaufen lassen.
@@ -73,16 +97,23 @@ for (const id of offen) {
   });
   const text = await antwort.text();
   if (!antwort.ok) {
-    console.error(`Fehler bei ${id}: HTTP ${antwort.status}\n${text.slice(0, 1500)}`);
+    // Nur Status und die Fehlerfelder der API ausgeben, nie die rohe Antwort.
+    console.error(`Fehler bei ${id}: HTTP ${antwort.status}${fehlertext(text)}`);
     if (antwort.status === 402) {
       console.error('Das Projekt des Schlüssels hat kein Guthaben. Es wurde kein Bild erzeugt und nichts berechnet.');
     }
     fehler = true;
     break;
   }
-  const bild = findeBild(JSON.parse(text));
+  let daten;
+  try {
+    daten = JSON.parse(text);
+  } catch {
+    daten = undefined;
+  }
+  const bild = findeBild(daten);
   if (!bild) {
-    console.error(`Kein Bild in der Antwort für ${id}:\n${text.slice(0, 1500)}`);
+    console.error(`Kein Bild in der Antwort für ${id} (HTTP ${antwort.status}, ${text.length} Zeichen).`);
     fehler = true;
     break;
   }

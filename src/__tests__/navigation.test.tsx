@@ -1,5 +1,4 @@
-import { router } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -55,9 +54,8 @@ describe('Navigation', () => {
     const app = await starteApp();
     await fireEvent.press(screen.getByLabelText(de.menue.oeffnen));
     await waitFor(() => expect(app.getPathname()).toBe('/einstellungen'));
-    await act(async () => {
-      router.back();
-    });
+    // Zurück über den sichtbaren Knopf „Fertig“, nicht über die Navigation im Code.
+    await fireEvent.press(screen.getByText(de.einstellungen.fertig));
     await waitFor(() => expect(app.getPathname()).toBe('/'));
   });
 });

@@ -1,4 +1,4 @@
-import { Rezeptbild } from '@/components/rezeptbild';
+import { hatRezeptbild, Rezeptbild } from '@/components/rezeptbild';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -62,6 +62,7 @@ export default function RezeptSeite() {
     <ScrollView style={styles.seite} contentContainerStyle={styles.inhalt}>
       <Stack.Screen options={{ title: '' }} />
       <Rezeptbild rezept={rezept} art="gross" />
+      {hatRezeptbild(rezept.id) ? <Text style={styles.bildHinweis}>{de.rezept.bildHinweis}</Text> : null}
       <Text style={styles.titel} accessibilityRole="header">
         {rezept.titel}
       </Text>
@@ -333,6 +334,12 @@ const styles = StyleSheet.create({
   hinweis: {
     fontFamily: Schrift.textMittel,
     fontSize: 14,
+  },
+  bildHinweis: {
+    fontFamily: Schrift.text,
+    fontSize: 12,
+    color: Basis.textGedaempft,
+    marginTop: -Abstand.s,
   },
   klein: {
     fontFamily: Schrift.text,
