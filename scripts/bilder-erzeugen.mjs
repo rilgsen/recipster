@@ -57,6 +57,9 @@ function findeBild(wert) {
 }
 
 console.log(`${offen.length} Bild(er) zu erzeugen, Modell ${MODELL}.`);
+// Nach einem Netzaufruf nie process.exit rufen: Unter Windows bricht Node dann mit einer
+// Assertion in libuv ab. Stattdessen den Rückgabewert setzen und normal auslaufen lassen.
+let fehler = false;
 for (const id of offen) {
   const antwort = await fetch(ADRESSE, {
     method: 'POST',
@@ -70,17 +73,24 @@ for (const id of offen) {
   const text = await antwort.text();
   if (!antwort.ok) {
     console.error(`Fehler bei ${id}: HTTP ${antwort.status}\n${text.slice(0, 1500)}`);
-    process.exit(1);
+    if (antwort.status === 402) {
+      console.error('Das Projekt des Schlüssels hat kein Guthaben. Es wurde kein Bild erzeugt und nichts berechnet.');
+    }
+    fehler = true;
+    break;
   }
   const bild = findeBild(JSON.parse(text));
   if (!bild) {
     console.error(`Kein Bild in der Antwort für ${id}:\n${text.slice(0, 1500)}`);
-    process.exit(1);
+    fehler = true;
+    break;
   }
   const datei = `${id}.${ENDUNG[bild.mime_type] ?? 'jpg'}`;
   writeFileSync(new URL(datei, ordner), Buffer.from(bild.data, 'base64'));
   console.log(`gespeichert: assets/images/rezepte/${datei}`);
 }
-if (offen.length > 0 && existsSync(ordner)) {
+if (fehler) {
+  process.exitCode = 1;
+} else if (offen.length > 0 && existsSync(ordner)) {
   console.log('Danach: npm run bildliste');
 }
