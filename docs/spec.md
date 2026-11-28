@@ -181,7 +181,8 @@ Jede Zeile ist ein Kriterium mit eigener Kennung für den zugehörigen Test. Die
 - Nährwerte: Bis zur Nachrechnung tragen sie den Zusatz „geschätzt“. Vor dem Store werden sie aus Werten je 100 g am Zutatenkatalog berechnet (Quelle Bundeslebensmittelschlüssel oder USDA), und die Einordnung „Keto“ folgt aus den berechneten Kohlenhydraten. Dazu kommt der Hinweis, dass die App keine medizinische Ernährungsberatung ist.
 - Rechtliche Prüfung des Link-Imports, vor allem der Übernahme fremder Zubereitungstexte in ein bezahltes Produkt.
 - Schrift des Schriftzugs. Gebaut ist Fredoka, das Konzept lässt die Wahl offen.
-- Rechte an den erzeugten Figuren und Rezeptfotos: Nutzungsbedingungen des Bildgenerators prüfen, die Hauptfigur als Marke anmelden.
+- Rechte an den erzeugten Figuren: Nutzungsbedingungen des Bildgenerators prüfen, die Hauptfigur als Marke anmelden.
+- Rezeptbilder: Sie sind mit der Gemini API erzeugt (bezahlte Variante). Laut den Bedingungen der Gemini API, gelesen am 28.11.2026, beansprucht Google kein Eigentum an erzeugten Inhalten, kann Ähnliches aber auch für andere erzeugen, und stellt für erzeugte Inhalte nicht frei. Zum Vertrieb im App Store sagt die Seite nichts. Vor dem Store: ein Hinweis in der App, dass die Rezeptbilder mit KI erzeugt sind und Serviervorschläge zeigen, und ein kurzer Blick eines Anwalts.
 - Datenschutzerklärung, Anbieterangaben.
 - Rezeptbestand: mindestens 20 Rezepte je Mahlzeit für jede Ernährungsform und für Keto, damit die Wiederholungssperre W2 im Alltag nicht ständig aufgehoben wird. Heute sind es weniger, die Regel W4 fängt das ab.
 
