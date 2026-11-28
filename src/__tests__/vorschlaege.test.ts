@@ -1,9 +1,10 @@
 import { plusTage, tageAb, tageZwischen } from '@/lib/datum';
-import { MITGELIEFERTE_REZEPTE, type Rezept } from '@/lib/rezepte';
-import { vorschlaege, type Vorschlagsanfrage } from '@/lib/vorschlaege';
+import { alsKarte, MITGELIEFERTE_REZEPTE, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
+import { vorschlaege, zutatenImVorrat, type Vorschlagsanfrage } from '@/lib/vorschlaege';
 import type { Planeintrag } from '@/lib/zustand';
 
 const HEUTE = '2026-11-30';
+const katalog = alsKarte(MITGELIEFERTE_ZUTATEN);
 
 function rezept(id: string, teile: Partial<Rezept> = {}): Rezept {
   return {
@@ -30,6 +31,7 @@ function anfrage(teile: Partial<Vorschlagsanfrage>): Vorschlagsanfrage {
     rezeptstatus: {},
     plan: [],
     vorrat: {},
+    katalog,
     ...teile,
   };
 }
@@ -127,5 +129,41 @@ describe('Vorschläge im Wochenplan (S3-2)', () => {
       plan.push(geplant(ergebnis.rezepte[0].id, datum));
     }
     expect(new Set(plan.map((e) => e.rezeptId)).size).toBe(7);
+  });
+});
+
+describe('Vorhandene Zutaten zählen wie beim Einkauf (W3, E3)', () => {
+  const rezeptNach = alsKarte(MITGELIEFERTE_REZEPTE);
+
+  it('zählt „immer im Haus“ mit, solange der Nutzer nichts anderes sagt', () => {
+    const r = rezept('x', {
+      zutaten: [
+        { zutat_id: 'salz', menge: 1, einheit: 'Prise' },
+        { zutat_id: 'lachsfilet', menge: 300, einheit: 'g' },
+      ],
+    });
+    expect(zutatenImVorrat(r, {}, katalog)).toEqual({ vorhanden: 1, von: 2 });
+    expect(zutatenImVorrat(r, { salz: { vorhanden: false } }, katalog)).toEqual({ vorhanden: 0, von: 2 });
+    expect(zutatenImVorrat(r, { lachsfilet: { vorhanden: true } }, katalog)).toEqual({ vorhanden: 2, von: 2 });
+  });
+
+  it('zählt eine Zutat nur einmal, auch wenn sie in zwei Zeilen steht', () => {
+    const r = rezept('x', {
+      zutaten: [
+        { zutat_id: 'butter', menge: 1, einheit: 'EL' },
+        { zutat_id: 'butter', menge: 20, einheit: 'g' },
+        { zutat_id: 'ei', menge: 2, einheit: 'Stück' },
+      ],
+    });
+    expect(zutatenImVorrat(r, {}, katalog)).toEqual({ vorhanden: 1, von: 2 });
+  });
+
+  it('zählt beim leeren Vorrat für jedes mitgelieferte Rezept genau die Zutaten, die nicht auf der Einkaufsliste landen', () => {
+    for (const r of MITGELIEFERTE_REZEPTE) {
+      const ids = [...new Set(r.zutaten.map((z) => z.zutat_id))];
+      const immerDa = ids.filter((id) => katalog.get(id)?.immer_im_haus).length;
+      expect(zutatenImVorrat(r, {}, katalog)).toEqual({ vorhanden: immerDa, von: ids.length });
+    }
+    expect(rezeptNach.size).toBeGreaterThan(0);
   });
 });

@@ -9,8 +9,9 @@ import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
-import { kurzesDatum, tageAb } from '@/lib/datum';
+import { kurzesDatum, tageAb, wochentagKurz } from '@/lib/datum';
 import {
+  begrenzePersonen,
   formatiereMenge,
   MAX_PERSONEN,
   MIN_PERSONEN,
@@ -18,21 +19,26 @@ import {
   mengeImRezept,
   zutatName,
 } from '@/lib/mengen';
-import { ohneMenge } from '@/lib/katalog';
 import { istErnaehrungsform } from '@/lib/rezepte';
 import { tagName } from '@/lib/tagname';
-import { istVorhanden } from '@/lib/vorrat';
 import { neueId } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
 export default function RezeptSeite() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, plan, personen: personenText } = useLocalSearchParams<{ id: string; plan?: string; personen?: string }>();
   const { rezeptNach, katalog } = useDaten();
   const { zustand, aktion } = useStore();
   const router = useRouter();
   const farben = useFarben();
   const heute = useHeute();
-  const [personen, setPersonen] = useState(zustand.einstellungen.personen);
+  // Kommt die Seite aus einem Planeintrag, gelten dessen Personen, und Änderungen gehen an den Plan (S3-4).
+  const planeintrag = plan ? zustand.plan.find((e) => e.id === plan && e.rezeptId === id) : undefined;
+  const [eigenePersonen, setEigenePersonen] = useState(
+    begrenzePersonen(personenText ? Number(personenText) : zustand.einstellungen.personen)
+  );
+  const personen = planeintrag ? planeintrag.portionen : eigenePersonen;
+  const setPersonen = (wert: number) =>
+    planeintrag ? aktion({ typ: 'planPortionen', id: planeintrag.id, portionen: wert }) : setEigenePersonen(wert);
   const [einplanen, setEinplanen] = useState(false);
   const [meldung, setMeldung] = useState('');
 
@@ -76,31 +82,16 @@ export default function RezeptSeite() {
       <Knopf
         titel={de.kochen.start}
         onPress={() =>
-          router.push({ pathname: '/kochen/[id]', params: { id: rezept.id, personen: String(personen) } })
+          router.push({
+            pathname: '/kochen/[id]',
+            params:
+              planeintrag && !planeintrag.gekocht
+                ? { id: rezept.id, plan: planeintrag.id }
+                : { id: rezept.id, personen: String(personen) },
+          })
         }
       />
       <Knopf titel={de.woche.einplanen} art="neben" onPress={() => setEinplanen(true)} />
-      <Knopf
-        titel={de.einkauf.aufListe}
-        art="neben"
-        onPress={() => {
-          let zahl = 0;
-          for (const zeile of rezept.zutaten) {
-            const zutat = katalog.get(zeile.zutat_id);
-            if (!zutat || istVorhanden(zutat, zustand.vorrat) || ohneMenge(zeile.einheit)) {
-              continue;
-            }
-            const menge = mengeImRezept(zutat, zeile, faktor);
-            aktion({
-              typ: 'einkaufHandHinzu',
-              id: neueId(),
-              text: `${formatiereMenge(zutat, menge, zeile.einheit)} ${zutatName(zutat, menge, zeile.einheit)}`,
-            });
-            zahl += 1;
-          }
-          setMeldung(de.einkauf.aufListeFertig(zahl));
-        }}
-      />
       {meldung ? (
         <Text style={[styles.hinweis, { color: farben.primaer }]} accessibilityLiveRegion="polite">
           {meldung}
@@ -128,7 +119,12 @@ export default function RezeptSeite() {
           {rezept.zutaten.map((zeile, index) => {
             const zutat = katalog.get(zeile.zutat_id);
             if (!zutat) {
-              return null;
+              // Die Zutat gibt es im Katalog nicht mehr. Sie bleibt sichtbar, statt still zu fehlen.
+              return (
+                <Text key={`${zeile.zutat_id}-${index}`} style={styles.hinweis}>
+                  {de.rezept.zutatFehlt(zeile.zutat_id)}
+                </Text>
+              );
             }
             const menge = mengeImRezept(zutat, zeile, faktor);
             return (
@@ -141,12 +137,15 @@ export default function RezeptSeite() {
               </View>
             );
           })}
-          {(rezept.freie_zutaten ?? []).map((text) => (
-            <Text key={text} style={styles.zutatName}>
+          {(rezept.freie_zutaten ?? []).map((text, index) => (
+            <Text key={`${index}-${text}`} style={styles.zutatName}>
               {text}
             </Text>
           ))}
           {rezept.freie_zutaten?.length ? <Text style={styles.hinweis}>{de.eigenes.freiHinweis}</Text> : null}
+          {personen !== rezept.portionen ? (
+            <Text style={styles.hinweis}>{de.kochen.portionenHinweis(personen)}</Text>
+          ) : null}
         </Karte>
       </Abschnitt>
 
@@ -171,7 +170,7 @@ export default function RezeptSeite() {
       {werte ? (
         <Abschnitt titel={`${de.rezept.naehrwerte} (${de.rezept.geschaetzt})`}>
           <Karte style={styles.naehrwerte}>
-            <Wert name="kcal" wert={String(werte.kcal)} />
+            <Wert name={de.rezept.kcalName} wert={String(werte.kcal)} />
             <Wert name={de.rezept.eiweiss} wert={de.rezept.gramm(werte.eiweiss_g)} />
             <Wert name={de.rezept.kohlenhydrate} wert={de.rezept.gramm(werte.kohlenhydrate_g)} />
             <Wert name={de.rezept.fett} wert={de.rezept.gramm(werte.fett_g)} />
@@ -210,7 +209,7 @@ export default function RezeptSeite() {
           {tageAb(heute, 14).map((tag) => (
             <Chip
               key={tag}
-              titel={`${tagName(tag, heute).slice(0, 2)} ${kurzesDatum(tag)}`}
+              titel={`${wochentagKurz(tag)} ${kurzesDatum(tag)}`}
               onPress={() => {
                 aktion({
                   typ: 'planHinzu',

@@ -25,7 +25,7 @@ type Ansicht = 'start' | 'vorschlag' | 'notiz';
 export function Planblatt({ datum, tagName, onSchliessen }: Props) {
   const router = useRouter();
   const farben = useFarben();
-  const { rezepte } = useDaten();
+  const { rezepte, katalog } = useDaten();
   const { zustand, aktion } = useStore();
   const [mahlzeit, setMahlzeit] = useState<Mahlzeit>('Abendessen');
   const [ansicht, setAnsicht] = useState<Ansicht>('start');
@@ -43,9 +43,10 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
             rezeptstatus: zustand.rezeptstatus,
             plan: zustand.plan,
             vorrat: zustand.vorrat,
+            katalog,
           })
         : null,
-    [rezepte, datum, mahlzeit, zustand]
+    [rezepte, katalog, datum, mahlzeit, zustand]
   );
 
   const schliessen = () => {
@@ -134,7 +135,7 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
                     .join(' · ')}
                 </Text>
                 <Text style={[styles.klein, { color: farben.primaer }]}>
-                  {de.woche.imVorrat(zutatenImVorrat(aktuell, zustand.vorrat), aktuell.zutaten.length)}
+                  {de.woche.imVorrat(zutatenImVorrat(aktuell, zustand.vorrat, katalog))}
                 </Text>
               </Karte>
               <Knopf titel={de.woche.auswaehlen} onPress={() => hinzu({ rezeptId: aktuell.id })} />

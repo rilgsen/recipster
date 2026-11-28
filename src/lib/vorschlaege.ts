@@ -1,6 +1,8 @@
 import { plusTage, tageZwischen, type Tag } from './datum';
 import { passtZurErnaehrung } from './filter';
+import type { Zutat } from './katalog';
 import type { Mahlzeit, Rezept } from './rezepte';
+import { istVorhanden } from './vorrat';
 import type { Planeintrag, Rezeptstatus, Vorratseintrag } from './zustand';
 
 export const SPERRE_TAGE = 14;
@@ -13,6 +15,7 @@ export type Vorschlagsanfrage = {
   rezeptstatus: Readonly<Record<string, Rezeptstatus>>;
   plan: readonly Planeintrag[];
   vorrat: Readonly<Record<string, Vorratseintrag>>;
+  katalog: ReadonlyMap<string, Zutat>;
 };
 
 export type Vorschlagsergebnis = {
@@ -23,8 +26,19 @@ export type Vorschlagsergebnis = {
   grund?: 'keinePassenden';
 };
 
-export function zutatenImVorrat(rezept: Rezept, vorrat: Readonly<Record<string, Vorratseintrag>>): number {
-  return rezept.zutaten.filter((z) => vorrat[z.zutat_id]?.vorhanden).length;
+/**
+ * Wie viele Zutaten eines Rezepts vorhanden sind (Regel W3). Gezählt wird wie beim Einkauf (E3):
+ * „immer im Haus“ gilt als vorhanden, solange der Nutzer nichts anderes angegeben hat,
+ * und jede Zutat zählt einmal, auch wenn sie in mehreren Zeilen steht.
+ */
+export function zutatenImVorrat(
+  rezept: Rezept,
+  vorrat: Readonly<Record<string, Vorratseintrag>>,
+  katalog: ReadonlyMap<string, Zutat>
+): { vorhanden: number; von: number } {
+  const ids = [...new Set(rezept.zutaten.map((z) => z.zutat_id))];
+  const bekannt = ids.map((id) => katalog.get(id)).filter((zutat): zutat is Zutat => zutat !== undefined);
+  return { vorhanden: bekannt.filter((zutat) => istVorhanden(zutat, vorrat)).length, von: bekannt.length };
 }
 
 /**
@@ -32,7 +46,8 @@ export function zutatenImVorrat(rezept: Rezept, vorrat: Readonly<Record<string, 
  * 1. harte Filter, 2. Wiederholungssperre, 3. Reihenfolge, 4. Sperre lockern oder Grund nennen.
  */
 export function vorschlaege(anfrage: Vorschlagsanfrage): Vorschlagsergebnis {
-  const { rezepte, datum, mahlzeit, ernaehrung, rezeptstatus, plan, vorrat } = anfrage;
+  const { rezepte, datum, mahlzeit, ernaehrung, rezeptstatus, plan, vorrat, katalog } = anfrage;
+  const imVorrat = (rezept: Rezept) => zutatenImVorrat(rezept, vorrat, katalog).vorhanden;
 
   const passend = rezepte.filter(
     (rezept) =>
@@ -54,7 +69,7 @@ export function vorschlaege(anfrage: Vorschlagsanfrage): Vorschlagsergebnis {
   const sortiere = (liste: Rezept[]) =>
     [...liste].sort(
       (a, b) =>
-        zutatenImVorrat(b, vorrat) - zutatenImVorrat(a, vorrat) ||
+        imVorrat(b) - imVorrat(a) ||
         a.minuten - b.minuten ||
         a.titel.localeCompare(b.titel, 'de')
     );

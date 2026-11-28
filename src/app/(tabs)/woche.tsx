@@ -42,7 +42,7 @@ export default function Woche() {
           onPress={() => setVersatz((v) => v - 1)}
         />
         <Text style={styles.zeitraum}>
-          {kurzesDatum(tage[0])} bis {kurzesDatum(tage[6])}
+          {de.datum.zeitraum(kurzesDatum(tage[0]), kurzesDatum(tage[6]))}
         </Text>
         <Knopf
           titel="›"

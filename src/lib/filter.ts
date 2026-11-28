@@ -65,9 +65,15 @@ export function filtereRezepte(
     }
     if (suche) {
       const imTitel = normalisiere(rezept.titel).includes(suche);
-      const inZutaten = rezept.zutaten.some((z) =>
-        normalisiere(katalog.get(z.zutat_id)?.name ?? '').includes(suche)
-      );
+      // Auch die Mehrzahl („Eier“) und freie Zeilen eigener Rezepte werden durchsucht.
+      const inZutaten =
+        rezept.zutaten.some((z) => {
+          const zutat = katalog.get(z.zutat_id);
+          return (
+            normalisiere(zutat?.name ?? '').includes(suche) ||
+            normalisiere(zutat?.name_mehrzahl ?? '').includes(suche)
+          );
+        }) || (rezept.freie_zutaten ?? []).some((zeile) => normalisiere(zeile).includes(suche));
       const inTags = rezept.tags.some((tag) => normalisiere(tag).includes(suche));
       if (!imTitel && !inZutaten && !inTags) {
         return false;

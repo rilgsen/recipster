@@ -9,6 +9,24 @@ export const de = {
     rezepte: 'Rezepte',
     einkauf: 'Einkauf',
   },
+  datum: {
+    wochentage: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
+    monate: ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'],
+    heute: 'Heute',
+    morgen: 'Morgen',
+    zeitraum: (von: string, bis: string) => `${von} bis ${bis}`,
+  },
+  mengen: {
+    nachGeschmack: 'nach Geschmack',
+    prise: (zahl: string, eine: boolean) => (eine ? '1 Prise' : `${zahl} Prisen`),
+    stueck: (zahl: string) => `${zahl} Stück`,
+    stuecknamen: { Zehe: 'Zehen', Dose: 'Dosen', Bund: 'Bund' } as Record<string, string>,
+  },
+  zaehler: {
+    wert: (beschriftung: string, wert: number) => `${beschriftung}: ${wert}`,
+    weniger: (beschriftung: string) => `${beschriftung} verringern`,
+    mehr: (beschriftung: string) => `${beschriftung} erhöhen`,
+  },
   allgemein: {
     schliessen: 'Schließen',
     abbrechen: 'Abbrechen',
@@ -54,7 +72,8 @@ export const de = {
     auswaehlen: 'Auswählen',
     naechster: 'Nächster',
     vorheriger: 'Zurück',
-    imVorrat: (zahl: number, von: number) => `${zahl} von ${von} Zutaten im Vorrat`,
+    imVorrat: (zahl: { vorhanden: number; von: number }) =>
+      zahl.von === 0 ? 'Zutaten nicht im Katalog' : `${zahl.vorhanden} von ${zahl.von} Zutaten im Haus`,
     gelockert:
       'Alle passenden Rezepte waren in den letzten 14 Tagen schon geplant. Deshalb siehst du Wiederholungen.',
     keinVorschlag:
@@ -89,7 +108,9 @@ export const de = {
   rezept: {
     /** Leer, wenn ein eigenes Rezept keine Zeit nennt. */
     minuten: (minuten: number) => (minuten > 0 ? `${minuten} Min.` : ''),
-    kcal: (kcal: number) => `${kcal} kcal`,
+    kcal: (kcal: number) => `ca. ${kcal} kcal`,
+    kcalName: 'kcal',
+    zutatFehlt: (kennung: string) => `Eine Zutat gibt es nicht mehr im Katalog (${kennung}).`,
     nichtGefunden: 'Dieses Rezept gibt es nicht mehr.',
     zutaten: 'Zutaten',
     zubereitung: 'Zubereitung',
@@ -142,13 +163,6 @@ export const de = {
     fuer: (rezepte: string) => `für ${rezepte}`,
     nochDazu: (menge: string) => `kommt neu dazu, ${menge} sind schon abgehakt`,
     nachGeschmack: 'nach Bedarf',
-    aufListe: 'Zutaten auf die Einkaufsliste',
-    aufListeFertig: (zahl: number) =>
-      zahl === 0
-        ? 'Alles schon im Haus, nichts hinzugefügt.'
-        : zahl === 1
-          ? '1 Zutat auf die Einkaufsliste gesetzt.'
-          : `${zahl} Zutaten auf die Einkaufsliste gesetzt.`,
   },
   vorrat: {
     titel: 'Vorrat',
@@ -160,10 +174,17 @@ export const de = {
     fehlt: 'Fehlt',
     hinweis: 'Der Vorrat kennt nur „vorhanden“ oder „nicht vorhanden“, keine Mengen.',
     bald: 'Bald aufbrauchen',
-    baldHeute: 'Haltbarkeit läuft heute ab',
-    baldMorgen: 'noch 1 Tag',
-    baldTage: (tage: number) => `noch ${tage} Tage`,
-    baldUeber: (tage: number) => (tage === 1 ? 'seit 1 Tag über der Haltbarkeit' : `seit ${tage} Tagen über der Haltbarkeit`),
+    /** Ein Text für jede Zahl an Resttagen: positiv, heute, überschritten. */
+    rest: (resttage: number): string =>
+      resttage > 1
+        ? `noch ${resttage} Tage`
+        : resttage === 1
+          ? 'noch 1 Tag'
+          : resttage === 0
+            ? 'Haltbarkeit läuft heute ab'
+            : resttage === -1
+              ? 'seit 1 Tag über der Haltbarkeit'
+              : `seit ${-resttage} Tagen über der Haltbarkeit`,
     baldHinweis: 'Richtwerte ab Kaufdatum. Bitte selbst prüfen, ob etwas noch gut ist.',
   },
   eigenes: {

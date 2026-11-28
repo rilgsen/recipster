@@ -17,6 +17,12 @@ export default function Rezepte() {
   const { rezepte, katalog } = useDaten();
   const { zustand } = useStore();
   const [filter, setFilter] = useState<Rezeptfilter>({ ernaehrung: zustand.einstellungen.ernaehrung });
+  // Ändert sich die Ernährungsform in den Einstellungen, gilt sie sofort auch hier (S2-2).
+  const [uebernommen, setUebernommen] = useState(zustand.einstellungen.ernaehrung);
+  if (uebernommen !== zustand.einstellungen.ernaehrung) {
+    setUebernommen(zustand.einstellungen.ernaehrung);
+    setFilter((alt) => ({ ...alt, ernaehrung: zustand.einstellungen.ernaehrung }));
+  }
 
   const treffer = useMemo(() => filtereRezepte(rezepte, filter, katalog), [rezepte, filter, katalog]);
   const ernaehrung = filter.ernaehrung ?? [];
