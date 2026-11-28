@@ -20,3 +20,7 @@ Stand 28.11.2026. Status: Weg entschieden, Bildgenerator offen (Entscheidung von
 - Nutzungsrechte an den erzeugten Bildern für eine verkaufte App sind vor dem Store gegen die Bedingungen des gewählten Anbieters zu prüfen.
 - Ob die Bilder in der App als erzeugte Serviervorschläge gekennzeichnet werden.
 - Größe der App: 33 Bilder sollten zusammen unter 10 MB bleiben, sonst kleiner rechnen.
+
+## Nachtrag 28.11.2026: Probelauf
+
+Rasmus hat den Probelauf mit einem Schlüssel aus AI Studio gestartet. Die API antwortete mit HTTP 402 „prepayment credits are depleted“: Das Projekt braucht vorausbezahltes Guthaben, das Testguthaben von Google Cloud griff so nicht. Es wurde kein Bild erzeugt. Rasmus gibt dafür kein Geld aus und erzeugt die Bilder von Hand über sein Abo. Das Skript bleibt für spätere Rezeptpakete und beendet sich nach einem Fehler jetzt ohne Absturz unter Windows. Mit einem Schlüssel, der Guthaben hat, ist es weiter ungeprüft.
