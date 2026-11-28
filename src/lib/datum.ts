@@ -1,3 +1,5 @@
+import { de } from '@/i18n/de';
+
 /** Datumsangaben als Text JJJJ-MM-TT in Ortszeit. So bleibt ein Tag ein Tag, egal in welcher Zeitzone. */
 export type Tag = string;
 
@@ -29,14 +31,16 @@ export function tageAb(start: Tag, anzahl: number): Tag[] {
   return Array.from({ length: anzahl }, (_, index) => plusTage(start, index));
 }
 
-const WOCHENTAGE = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-const MONATE = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];
-
 export function wochentag(tag: Tag): string {
-  return WOCHENTAGE[alsDatum(tag).getDay()];
+  return de.datum.wochentage[alsDatum(tag).getDay()];
+}
+
+/** Zwei Buchstaben des Wochentags, zum Beispiel „So“. Nie „Heute“ oder „Morgen“. */
+export function wochentagKurz(tag: Tag): string {
+  return wochentag(tag).slice(0, 2);
 }
 
 export function kurzesDatum(tag: Tag): string {
   const datum = alsDatum(tag);
-  return `${datum.getDate()}. ${MONATE[datum.getMonth()]}`;
+  return `${datum.getDate()}. ${de.datum.monate[datum.getMonth()]}`;
 }

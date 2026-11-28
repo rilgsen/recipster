@@ -78,13 +78,17 @@ describe('Mengen umrechnen (S2-3)', () => {
 describe('Anzeige', () => {
   it('rundet sinnvoll', () => {
     expect(rundeFuerAnzeige(133.33, 'g')).toBe(133);
-    expect(rundeFuerAnzeige(1.3, 'EL')).toBe(1.5);
+    expect(rundeFuerAnzeige(1.3, 'EL')).toBe(1.25);
+    expect(rundeFuerAnzeige(0.05, 'TL')).toBe(0.25);
+    expect(rundeFuerAnzeige(0.02, 'g')).toBe(0.1);
     expect(rundeFuerAnzeige(7.55, 'g')).toBe(7.6);
   });
 
   it('schreibt halbe Mengen als Bruch', () => {
     expect(formatiereZahl(0.5)).toBe('½');
     expect(formatiereZahl(1.5)).toBe('1 ½');
+    expect(formatiereZahl(0.25)).toBe('¼');
+    expect(formatiereZahl(2.75)).toBe('2 ¾');
     expect(formatiereZahl(7.6)).toBe('7,6');
   });
 

@@ -11,13 +11,6 @@ import { ERNAEHRUNGSFORMEN } from '@/lib/rezepte';
 import { magIchNichtIds } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
-const SPAETER = [
-  de.einstellungen.punkte.profil,
-  de.einstellungen.punkte.apps,
-  de.einstellungen.punkte.datenschutz,
-  de.einstellungen.punkte.hilfe,
-];
-
 export default function Einstellungen() {
   const router = useRouter();
   const farben = useFarben();
@@ -39,7 +32,6 @@ export default function Einstellungen() {
 
       <Abschnitt titel={de.koch.einstellung}>
         <Kochwahl />
-        <Text style={styles.hinweis}>{de.koch.allergene}</Text>
       </Abschnitt>
 
       <Abschnitt titel={de.einstellungen.haushalt}>
@@ -97,14 +89,9 @@ export default function Einstellungen() {
         </Karte>
       </Abschnitt>
 
-      <Abschnitt titel={de.einstellungen.spaeter}>
-        <Karte style={styles.liste}>
-          {SPAETER.map((punkt, index) => (
-            <View key={punkt} style={[styles.zeile, index > 0 && styles.trenner]}>
-              <Text style={styles.punkt}>{punkt}</Text>
-              <Text style={styles.bald}>{de.einstellungen.bald}</Text>
-            </View>
-          ))}
+      <Abschnitt titel={de.einstellungen.bilder}>
+        <Karte style={styles.block}>
+          <Text style={styles.hinweis}>{de.einstellungen.bilderHinweis}</Text>
         </Karte>
       </Abschnitt>
     </ScrollView>
@@ -123,9 +110,6 @@ const styles = StyleSheet.create({
   },
   block: {
     gap: Abstand.s + 4,
-  },
-  liste: {
-    padding: 0,
   },
   chips: {
     flexDirection: 'row',
@@ -148,21 +132,12 @@ const styles = StyleSheet.create({
     paddingVertical: Abstand.m,
     minHeight: 56,
   },
-  trenner: {
-    borderTopWidth: 1,
-    borderTopColor: Basis.linie,
-  },
   punkt: {
     flexShrink: 1,
     fontFamily: Schrift.textMittel,
     fontSize: 17,
     lineHeight: 23,
     color: Basis.text,
-  },
-  bald: {
-    fontFamily: Schrift.text,
-    fontSize: 14,
-    color: Basis.textGedaempft,
   },
   hinweis: {
     fontFamily: Schrift.text,

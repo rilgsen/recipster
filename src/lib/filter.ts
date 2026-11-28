@@ -54,7 +54,8 @@ export function filtereRezepte(
     if (filter.mahlzeit && rezept.mahlzeit !== filter.mahlzeit) {
       return false;
     }
-    if (filter.maxMinuten !== undefined && rezept.minuten > filter.maxMinuten) {
+    // Ein Rezept ohne Kochzeit (0) ist nicht schnell, sondern unbekannt. Der Zeitfilter zeigt es nicht.
+    if (filter.maxMinuten !== undefined && (rezept.minuten <= 0 || rezept.minuten > filter.maxMinuten)) {
       return false;
     }
     if (filter.zutatIds?.length) {
@@ -65,9 +66,15 @@ export function filtereRezepte(
     }
     if (suche) {
       const imTitel = normalisiere(rezept.titel).includes(suche);
-      const inZutaten = rezept.zutaten.some((z) =>
-        normalisiere(katalog.get(z.zutat_id)?.name ?? '').includes(suche)
-      );
+      // Auch die Mehrzahl („Eier“) und freie Zeilen eigener Rezepte werden durchsucht.
+      const inZutaten =
+        rezept.zutaten.some((z) => {
+          const zutat = katalog.get(z.zutat_id);
+          return (
+            normalisiere(zutat?.name ?? '').includes(suche) ||
+            normalisiere(zutat?.name_mehrzahl ?? '').includes(suche)
+          );
+        }) || (rezept.freie_zutaten ?? []).some((zeile) => normalisiere(zeile).includes(suche));
       const inTags = rezept.tags.some((tag) => normalisiere(tag).includes(suche));
       if (!imTitel && !inZutaten && !inTags) {
         return false;

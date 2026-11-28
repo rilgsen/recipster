@@ -1,3 +1,5 @@
+import { de } from '@/i18n/de';
+
 import {
   inBasiseinheit,
   ohneMenge,
@@ -7,8 +9,22 @@ import {
   type Zutat,
 } from './katalog';
 
+/** Kleinste Löffelmenge, die ein Rezept anzeigt und mit der der Einkauf rechnet. */
+export const LOEFFEL_SCHRITT = 0.25;
+
 export const MIN_PERSONEN = 1;
 export const MAX_PERSONEN = 12;
+
+/** Obergrenze für die Portionen, auf die ein eigenes oder eingelesenes Rezept ausgelegt sein kann. */
+export const MAX_REZEPTPORTIONEN = 48;
+
+/** Die Portionsbasis eines Rezepts. Sie darf größer sein als die Personenzahl beim Kochen. */
+export function begrenzeRezeptportionen(portionen: number): number {
+  if (!Number.isFinite(portionen)) {
+    return 2;
+  }
+  return Math.min(MAX_REZEPTPORTIONEN, Math.max(1, Math.round(portionen)));
+}
 
 export function begrenzePersonen(personen: number): number {
   if (!Number.isFinite(personen)) {
@@ -43,6 +59,10 @@ export function skaliereMenge(
     // Kleiner Abzug gegen Rundungsfehler wie 3.0000000000000004.
     return Math.max(schritt, Math.ceil(wert / schritt - 1e-9) * schritt);
   }
+  if (einheit === 'EL' || einheit === 'TL') {
+    // Löffel in Vierteln, nie null. Mit genau dieser Menge rechnet auch der Einkauf (Regel M1).
+    return Math.max(LOEFFEL_SCHRITT, Math.round(wert / LOEFFEL_SCHRITT) * LOEFFEL_SCHRITT);
+  }
   return wert;
 }
 
@@ -51,8 +71,14 @@ export function mengeImRezept(zutat: Zutat, zeile: Rezeptzutat, faktor: number):
   return skaliereMenge(zeile.menge, zeile.einheit, faktor, zutat.rundung);
 }
 
-/** Rundet für die Anzeige: g und ml ohne Nachkommastellen ab 10, sonst höchstens eine. */
+/**
+ * Rundet für die Anzeige (Regel M1): Stück auf halbe, Löffel auf Viertel,
+ * g und ml ohne Nachkommastellen ab 10, sonst eine. Eine Menge über null wird nie als 0 gezeigt.
+ */
 export function rundeFuerAnzeige(menge: number, einheit: Rezepteinheit): number {
+  if (menge <= 0) {
+    return 0;
+  }
   if (einheit === 'Stück') {
     return Math.ceil(menge * 2 - 1e-9) / 2;
   }
@@ -60,20 +86,24 @@ export function rundeFuerAnzeige(menge: number, einheit: Rezepteinheit): number 
     return Math.round(menge);
   }
   if (einheit === 'EL' || einheit === 'TL') {
-    return Math.round(menge * 2) / 2;
+    return Math.max(LOEFFEL_SCHRITT, Math.round(menge / LOEFFEL_SCHRITT) * LOEFFEL_SCHRITT);
   }
-  return Math.round(menge * 10) / 10;
+  return Math.max(0.1, Math.round(menge * 10) / 10);
 }
+
+const BRUECHE: readonly [number, string][] = [
+  [0.25, '¼'],
+  [0.5, '½'],
+  [0.75, '¾'],
+];
 
 export function formatiereZahl(zahl: number): string {
   if (Number.isInteger(zahl)) {
     return String(zahl);
   }
-  if (Math.abs(zahl - 0.5) < 1e-9) {
-    return '½';
-  }
-  if (Math.abs((zahl % 1) - 0.5) < 1e-9) {
-    return `${Math.floor(zahl)} ½`;
+  const bruch = BRUECHE.find(([wert]) => Math.abs((zahl % 1) - wert) < 1e-9);
+  if (bruch) {
+    return zahl < 1 ? bruch[1] : `${Math.floor(zahl)} ${bruch[1]}`;
   }
   return String(zahl).replace('.', ',');
 }
@@ -86,13 +116,13 @@ export function formatiereMenge(zutat: Zutat, menge: number, einheit: Rezepteinh
     if (zutat.basis_einheit === 'Stück' && zutat.stueck_name) {
       return `${zahl} ${mehrzahlStueckname(zutat.stueck_name, wert)}`;
     }
-    return zutat.basis_einheit === 'Stück' ? zahl : `${zahl} Stück`;
+    return zutat.basis_einheit === 'Stück' ? zahl : de.mengen.stueck(zahl);
   }
   if (einheit === 'nach Geschmack') {
-    return 'nach Geschmack';
+    return de.mengen.nachGeschmack;
   }
   if (einheit === 'Prise') {
-    return wert === 1 ? '1 Prise' : `${zahl} Prisen`;
+    return de.mengen.prise(zahl, wert === 1);
   }
   return `${zahl} ${einheit}`;
 }
@@ -101,8 +131,7 @@ function mehrzahlStueckname(name: string, anzahl: number): string {
   if (anzahl <= 1) {
     return name;
   }
-  const mehrzahl: Record<string, string> = { Zehe: 'Zehen', Dose: 'Dosen', Bund: 'Bund' };
-  return mehrzahl[name] ?? name;
+  return de.mengen.stuecknamen[name] ?? name;
 }
 
 export function zutatName(zutat: Zutat, menge: number, einheit: Rezepteinheit): string {
@@ -114,6 +143,16 @@ export function zutatName(zutat: Zutat, menge: number, einheit: Rezepteinheit): 
  * Menge in der Basiseinheit nach Umrechnung auf die Personenzahl, null bei einer Prise.
  * Gerechnet wird mit der Menge, die das Rezept anzeigt, also nach der Stück-Rundung.
  */
+/** Ob sich die Zeile in die Basiseinheit der Zutat umrechnen lässt. Nach einer Katalogänderung kann das fehlen. */
+export function istUmrechenbar(zutat: Zutat, zeile: Rezeptzutat): boolean {
+  try {
+    inBasiseinheit(zutat, zeile.menge, zeile.einheit);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function basismengeFuer(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
   return inBasiseinheit(zutat, mengeImRezept(zutat, zeile, faktor), zeile.einheit);
 }

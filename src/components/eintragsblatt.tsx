@@ -5,9 +5,8 @@ import { Blatt } from '@/components/blatt';
 import { Abschnitt, Chip, Knopf, Zaehler } from '@/components/bausteine';
 import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { de } from '@/i18n/de';
-import { kurzesDatum, tageAb, type Tag } from '@/lib/datum';
+import { kurzesDatum, tageAb, wochentagKurz, type Tag } from '@/lib/datum';
 import { MAX_PERSONEN, MIN_PERSONEN } from '@/lib/mengen';
-import { tagName } from '@/lib/tagname';
 import type { Planeintrag } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
@@ -37,7 +36,7 @@ export function Eintragsblatt({ eintrag, heute, onSchliessen, onGekocht }: Props
               titel={de.woche.oeffnen}
               onPress={() => {
                 onSchliessen();
-                router.push({ pathname: '/rezept/[id]', params: { id: rezept.id } });
+                router.push({ pathname: '/rezept/[id]', params: { id: rezept.id, plan: eintrag.id } });
               }}
             />
           ) : null}
@@ -82,7 +81,7 @@ export function Eintragsblatt({ eintrag, heute, onSchliessen, onGekocht }: Props
               {tageAb(start, 14).map((tag) => (
                 <Chip
                   key={tag}
-                  titel={`${tagName(tag, heute).slice(0, 2)} ${kurzesDatum(tag)}`}
+                  titel={`${wochentagKurz(tag)} ${kurzesDatum(tag)}`}
                   aktiv={tag === eintrag.datum}
                   onPress={() => {
                     aktion({ typ: 'planVerschieben', id: eintrag.id, datum: tag });

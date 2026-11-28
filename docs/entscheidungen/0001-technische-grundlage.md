@@ -21,7 +21,8 @@ Stand 27.11.2026. Status: von Claude vorgeschlagen, von Rasmus noch nicht ausdr�
 
 ## Offen
 
-- S0-1: Lauf auf dem iPhone über Expo Go ist noch nicht geprüft. Bisher geprüft sind iOS-Bundle und Web-Vorschau.
-- S0-2: Ob lokale Mitteilungen und Icon-Wechsel in Expo Go laufen oder einen eigenen Build brauchen.
+- S0-1: erledigt. Die App läuft über Expo Go auf Rasmus' iPhone (Test von Hand am 28.11.2026, `docs/pruefungen/2026-11-28-geraetetest.md`).
+- S0-2: erledigt für Mitteilungen. Eine geplante lokale Mitteilung kam in Expo Go bei gesperrtem iPhone an (derselbe Test, Rückmeldung von Rasmus, ohne Zeitmessung). Ein eigener Build ist dafür nicht nötig. Der Icon-Wechsel ist Nichtziel der ersten Version und wurde nicht geprüft.
+- Noch nicht am Gerät gemessen: die Richtwerte aus S5-2 (Sekunden bis zur Mitteilung), zwei Timer gleichzeitig, abgelehnte Mitteilungen und die größte normale Schriftstufe nach dem Umbau des Kopfbereichs.
 - Datenhaltung (voraussichtlich `expo-sqlite`) wird vor Bauschritt 2 entschieden.
 - Bundle-Kennung für iOS, sobald das Apple-Entwicklerkonto steht.

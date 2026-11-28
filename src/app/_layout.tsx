@@ -4,7 +4,7 @@ import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
 import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold';
 import { Fredoka_500Medium } from '@expo-google-fonts/fredoka/500Medium';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -12,10 +12,27 @@ import { useEffect } from 'react';
 import { Basis, Schrift } from '@/constants/theme';
 import { de } from '@/i18n/de';
 import { richteMitteilungenEin } from '@/lib/mitteilungen';
-import { ZustandsAnbieter } from '@/store/store';
+import { useStore, ZustandsAnbieter } from '@/store/store';
 
 SplashScreen.preventAutoHideAsync();
 richteMitteilungenEin();
+
+/**
+ * Die Erstauswahl mit dem Allergenhinweis gilt für jeden Einstieg, auch für einen direkten
+ * Aufruf einer Rezeptseite oder des Editors. Der Anbieter zeigt Bildschirme erst nach dem Laden.
+ */
+function Erstauswahl() {
+  const router = useRouter();
+  const segmente = useSegments();
+  const { zustand } = useStore();
+  const offen = !zustand.gesehen.start && segmente[0] !== 'start';
+  useEffect(() => {
+    if (offen) {
+      router.replace('/start');
+    }
+  }, [offen, router]);
+  return null;
+}
 
 export default function RootLayout() {
   const [geladen, fehler] = useFonts({
@@ -59,6 +76,7 @@ export default function RootLayout() {
           options={{ title: de.einstellungen.titel, presentation: 'modal' }}
         />
       </Stack>
+      <Erstauswahl />
     </ZustandsAnbieter>
   );
 }

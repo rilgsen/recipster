@@ -8,7 +8,15 @@ import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
 import { plusTage } from '@/lib/datum';
-import { berechneEinkaufsliste, freiePosten, haeufigGekauft, mitHaken, nachAbteilung } from '@/lib/einkauf';
+import {
+  berechneListeMitHaken,
+  freiePosten,
+  haeufigGekauft,
+  nachAbteilung,
+  nichtBerechenbar,
+  planeAbschluss,
+  weitesterHorizont,
+} from '@/lib/einkauf';
 import { formatiereMenge, zutatName } from '@/lib/mengen';
 import { neueId } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -23,30 +31,50 @@ export default function Einkauf() {
   const [tage, setTage] = useState(7);
   const [eingabe, setEingabe] = useState('');
 
-  const berechnet = useMemo(
+  const bis = plusTage(heute, tage - 1);
+  // Abgehakte Zutaten zählen über den Zeitraum, in dem sie abgehakt wurden (E4).
+  const posten = useMemo(
     () =>
-      berechneEinkaufsliste({
-        plan: zustand.plan,
-        rezeptNach,
-        katalog,
-        vorrat: zustand.vorrat,
-        von: heute,
-        bis: plusTage(heute, tage - 1),
-      }),
-    [zustand.plan, zustand.vorrat, rezeptNach, katalog, heute, tage]
+      berechneListeMitHaken(
+        { plan: zustand.plan, rezeptNach, katalog, vorrat: zustand.vorrat, von: heute, bis },
+        zustand.einkaufAbgehakt,
+        zustand.einkaufHakenBis
+      ),
+    [zustand.plan, zustand.vorrat, zustand.einkaufAbgehakt, zustand.einkaufHakenBis, rezeptNach, katalog, heute, bis]
   );
-  const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis: plusTage(heute, tage - 1) });
-  const freiAbgehakt = frei.filter((f) => f.schluessel in zustand.einkaufAbgehakt);
-  const posten = mitHaken(berechnet, zustand.einkaufAbgehakt);
+  const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis });
+  const luecken = nichtBerechenbar({ plan: zustand.plan, rezeptNach, katalog, von: heute, bis });
+  // Für den Abschluss zählen auch Lücken im Zeitraum der Haken: Ihr Haken bleibt, bis der Bedarf klar ist.
+  const ungeklaert = new Set(
+    nichtBerechenbar({
+      plan: zustand.plan,
+      rezeptNach,
+      katalog,
+      von: heute,
+      bis: weitesterHorizont(bis, zustand.einkaufAbgehakt, zustand.einkaufHakenBis),
+    }).map((luecke) => luecke.zutatId)
+  );
   const gruppen = nachAbteilung(posten);
-  // Auch ein Posten, der nach einer Planänderung wieder offen ist, wurde schon einmal gekauft.
-  const abgehaktePosten = posten.filter((p) => p.abgehakt || p.schonAbgehakt !== undefined);
-  const abgehakt =
-    abgehaktePosten.length + freiAbgehakt.length + zustand.einkaufHand.filter((e) => e.abgehakt).length;
-  const hatGeplantes = zustand.plan.some((e) => e.rezeptId && !e.gekocht && e.datum >= heute);
+  // Was auf der Liste offen oder nicht berechenbar ist, bleibt offen. Alle anderen Haken werden gebucht (E5).
+  const abschluss = planeAbschluss({
+    haken: zustand.einkaufAbgehakt,
+    posten,
+    plan: zustand.plan,
+    rezeptNach,
+    katalog,
+    ungeklaert,
+  });
+  const handAbgehakt = zustand.einkaufHand.filter((e) => e.abgehakt).length;
+  const inVorrat = abschluss.gekauft.length;
+  const erledigt = inVorrat + abschluss.freiGekauft.length + handAbgehakt;
+  // Derselbe gefilterte Plan wie für die Liste: im Zeitraum, nicht gekocht, Rezept vorhanden.
+  const hatGeplantes = zustand.plan.some(
+    (e) => e.rezeptId && !e.gekocht && e.datum >= heute && e.datum <= bis && rezeptNach.has(e.rezeptId)
+  );
 
   const aufListe = new Set([
     ...posten.map((p) => p.zutat.name.toLowerCase()),
+    ...frei.map((f) => f.text.toLowerCase()),
     ...zustand.einkaufHand.map((e) => e.text.toLowerCase()),
   ]);
   const haeufig = haeufigGekauft(zustand.kaufzaehler, aufListe);
@@ -74,7 +102,18 @@ export default function Einkauf() {
         onPress={() => router.push({ pathname: '/vorrat', params: { tage: String(tage) } })}
       />
 
-      {posten.length === 0 && frei.length === 0 ? (
+      {luecken.length > 0 ? (
+        <Karte style={styles.block}>
+          <Text style={styles.textFett}>{de.einkauf.lueckenTitel}</Text>
+          {luecken.map((luecke) => (
+            <Text key={luecke.schluessel} style={styles.hinweis}>
+              {de.einkauf.luecke(luecke.kennung, luecke.rezept)}
+            </Text>
+          ))}
+        </Karte>
+      ) : null}
+
+      {posten.length === 0 && frei.length === 0 && luecken.length === 0 ? (
         <Karte style={styles.block}>
           <Text style={styles.textFett}>{hatGeplantes ? de.einkauf.allesDa : de.einkauf.leer}</Text>
           {hatGeplantes ? null : <Text style={styles.hinweis}>{de.einkauf.leerTipp}</Text>}
@@ -92,7 +131,8 @@ export default function Einkauf() {
                   titel={menge === null ? p.zutat.name : zutatName(p.zutat, menge, p.einheit)}
                   zusatz={
                     p.schonAbgehakt === undefined
-                      ? de.einkauf.fuer(p.rezepte.join(', '))
+                      ? de.einkauf.fuer(p.rezepte.join(', ')) +
+                        (p.zutat.stueck_inhalt ? de.einkauf.jeStueck(p.zutat.stueck_inhalt) : '')
                       : de.einkauf.nochDazu(formatiereMenge(p.zutat, p.schonAbgehakt, p.einheit))
                   }
                   rechts={menge === null ? de.einkauf.nachGeschmack : formatiereMenge(p.zutat, menge, p.einheit)}
@@ -104,6 +144,7 @@ export default function Einkauf() {
                       aktiv: !p.abgehakt,
                       // Gemerkt wird der ganze Bedarf, auch wenn nur noch die Differenz offen war.
                       menge: menge === null ? null : menge + (p.schonAbgehakt ?? 0),
+                      bis,
                     })
                   }
                 />
@@ -184,20 +225,16 @@ export default function Einkauf() {
         </Abschnitt>
       ) : null}
 
-      {abgehakt > 0 ? (
+      {erledigt > 0 ? (
         <View style={styles.block}>
           <Knopf
             titel={de.einkauf.abschliessen}
-            onPress={() =>
-              aktion({
-                typ: 'einkaufAbschliessen',
-                heute,
-                gekauft: abgehaktePosten.map((p) => ({ zutatId: p.zutat.id, name: p.zutat.name })),
-                freiGekauft: freiAbgehakt.map((f) => ({ planId: f.planId, text: f.text })),
-              })
-            }
+            onPress={() => aktion({ typ: 'einkaufAbschliessen', heute, ...abschluss })}
           />
-          <Text style={styles.hinweis}>{de.einkauf.abschliessenHinweis(abgehakt)}</Text>
+          <Text style={styles.hinweis}>{de.einkauf.abschliessenHinweis(inVorrat, erledigt - inVorrat)}</Text>
+          {abschluss.behalten.length > 0 ? (
+            <Text style={styles.hinweis}>{de.einkauf.abschliessenOffen(abschluss.behalten.length)}</Text>
+          ) : null}
         </View>
       ) : null}
     </ScrollView>

@@ -27,6 +27,9 @@ describe('Farben des Entwurfs (S1-2, S8-1)', () => {
     expect(kontrast(Basis.text, Basis.flaeche)).toBeGreaterThanOrEqual(4.5);
     expect(kontrast(Basis.textGedaempft, Basis.hintergrund)).toBeGreaterThanOrEqual(4.5);
     expect(kontrast(Basis.textGedaempft, Basis.flaeche)).toBeGreaterThanOrEqual(4.5);
+    // Fehlermeldungen und Warnknöpfe.
+    expect(kontrast(Basis.warnung, Basis.hintergrund)).toBeGreaterThanOrEqual(4.5);
+    expect(kontrast(Basis.warnung, Basis.flaeche)).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(Object.values(Kochwelten))('hält in der Kochwelt $name die Kontraste ein', (welt) => {

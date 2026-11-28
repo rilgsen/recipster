@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
+import { de } from '@/i18n/de';
 
 type KnopfProps = {
   titel: string;
@@ -107,10 +108,10 @@ export function Zaehler({ wert, min, max, onAendern, beschriftung }: ZaehlerProp
     );
   };
   return (
-    <View style={styles.zaehler} accessibilityLabel={`${beschriftung}: ${wert}`}>
-      {knopf('−', wert - 1, `${beschriftung} verringern`)}
+    <View style={styles.zaehler} accessibilityLabel={de.zaehler.wert(beschriftung, wert)}>
+      {knopf('−', wert - 1, de.zaehler.weniger(beschriftung))}
       <Text style={styles.zaehlerWert}>{wert}</Text>
-      {knopf('+', wert + 1, `${beschriftung} erhöhen`)}
+      {knopf('+', wert + 1, de.zaehler.mehr(beschriftung))}
     </View>
   );
 }

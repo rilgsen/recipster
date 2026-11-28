@@ -9,12 +9,42 @@ export const de = {
     rezepte: 'Rezepte',
     einkauf: 'Einkauf',
   },
+  datum: {
+    wochentage: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'],
+    monate: ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'],
+    heute: 'Heute',
+    morgen: 'Morgen',
+    zeitraum: (von: string, bis: string) => `${von} bis ${bis}`,
+  },
+  mengen: {
+    nachGeschmack: 'nach Geschmack',
+    prise: (zahl: string, eine: boolean) => (eine ? '1 Prise' : `${zahl} Prisen`),
+    stueck: (zahl: string) => `${zahl} Stück`,
+    stuecknamen: { Zehe: 'Zehen', Dose: 'Dosen', Bund: 'Bund' } as Record<string, string>,
+  },
+  zaehler: {
+    wert: (beschriftung: string, wert: number) => `${beschriftung}: ${wert}`,
+    weniger: (beschriftung: string) => `${beschriftung} verringern`,
+    mehr: (beschriftung: string) => `${beschriftung} erhöhen`,
+  },
   allgemein: {
     schliessen: 'Schließen',
     abbrechen: 'Abbrechen',
     speichern: 'Speichern',
     heute: 'Heute',
     morgen: 'Morgen',
+  },
+  ladefehler: {
+    titel: 'Deine Daten konnten nicht geladen werden',
+    text: 'Plan, Vorrat und eigene Rezepte sind noch gespeichert, ließen sich aber gerade nicht lesen. Es wurde nichts überschrieben.',
+    neuLaden: 'Erneut laden',
+    leerBeginnen: 'Leer beginnen',
+    leerHinweis: '„Leer beginnen“ ersetzt die gespeicherten Daten. Das lässt sich nicht rückgängig machen.',
+  },
+  speicherfehler: {
+    titel: 'Nicht gespeichert',
+    text: 'Deine letzten Änderungen sind noch nicht gesichert. Nach einem Neustart wären sie weg.',
+    erneut: 'Erneut speichern',
   },
   menue: {
     oeffnen: 'Einstellungen öffnen',
@@ -47,7 +77,8 @@ export const de = {
     auswaehlen: 'Auswählen',
     naechster: 'Nächster',
     vorheriger: 'Zurück',
-    imVorrat: (zahl: number, von: number) => `${zahl} von ${von} Zutaten im Vorrat`,
+    imVorrat: (zahl: { vorhanden: number; von: number }) =>
+      zahl.von === 0 ? 'Zutaten nicht im Katalog' : `${zahl.vorhanden} von ${zahl.von} Zutaten im Haus`,
     gelockert:
       'Alle passenden Rezepte waren in den letzten 14 Tagen schon geplant. Deshalb siehst du Wiederholungen.',
     keinVorschlag:
@@ -82,7 +113,11 @@ export const de = {
   rezept: {
     /** Leer, wenn ein eigenes Rezept keine Zeit nennt. */
     minuten: (minuten: number) => (minuten > 0 ? `${minuten} Min.` : ''),
-    kcal: (kcal: number) => `${kcal} kcal`,
+    kcal: (kcal: number) => `ca. ${kcal} kcal`,
+    kcalName: 'kcal',
+    zutatFehlt: (kennung: string) => `Eine Zutat gibt es nicht mehr im Katalog (${kennung}).`,
+    nichtUmrechenbar: (name: string) =>
+      `${name}: Diese Einheit kann die App nicht mehr umrechnen. Die Zutat fehlt deshalb auf der Einkaufsliste.`,
     nichtGefunden: 'Dieses Rezept gibt es nicht mehr.',
     zutaten: 'Zutaten',
     zubereitung: 'Zubereitung',
@@ -98,20 +133,39 @@ export const de = {
     magIchNichtZurueck: 'Wieder vorschlagen',
     timer: (minuten: number) => `Timer ${minuten} Min.`,
     quelle: 'Quelle',
+    bildHinweis: 'Serviervorschlag, mit KI erzeugt',
   },
   einkauf: {
     titel: 'Einkaufsliste',
     zeitraum: (tage: number) => `Nächste ${tage} Tage`,
     leer: 'Deine Liste ist leer.',
     leerTipp: 'Plane Gerichte in der Woche, dann erscheinen die Zutaten hier von selbst.',
-    allesDa: 'Für deinen Plan hast du alles im Haus.',
+    allesDa: 'Für deinen Plan in diesem Zeitraum hast du alles im Haus.',
+    lueckenTitel: 'Diese Zutaten kann die App nicht mehr berechnen. Bitte denk selbst daran.',
+    luecke: (zutat: string, rezept: string) => `${zutat} für ${rezept}`,
+    jeStueck: (inhalt: string) => `, je ${inhalt}`,
     vorratPruefen: 'Vorrat prüfen',
     vorratHinweis: 'Hake vor dem Einkauf ab, was du schon zu Hause hast.',
     abschliessen: 'Einkauf abschließen',
-    abschliessenHinweis: (zahl: number) =>
+    abschliessenHinweis: (inVorrat: number, sonst: number) => {
+      const vorrat =
+        inVorrat === 0
+          ? ''
+          : inVorrat === 1
+            ? '1 abgehakte Zutat wandert in den Vorrat.'
+            : `${inVorrat} abgehakte Zutaten wandern in den Vorrat.`;
+      const rest =
+        sonst === 0
+          ? ''
+          : sonst === 1
+            ? '1 weiterer abgehakter Eintrag verschwindet von der Liste.'
+            : `${sonst} weitere abgehakte Einträge verschwinden von der Liste.`;
+      return [vorrat, rest].filter(Boolean).join(' ');
+    },
+    abschliessenOffen: (zahl: number) =>
       zahl === 1
-        ? '1 abgehakter Eintrag wandert in den Vorrat.'
-        : `${zahl} abgehakte Einträge wandern in den Vorrat.`,
+        ? '1 Zutat bleibt offen, weil noch ein Rest fehlt.'
+        : `${zahl} Zutaten bleiben offen, weil noch ein Rest fehlt.`,
     eigene: 'Eigene Einträge',
     eigenePlatzhalter: 'Ich brauche noch …',
     hinzufuegen: 'Hinzufügen',
@@ -120,13 +174,6 @@ export const de = {
     fuer: (rezepte: string) => `für ${rezepte}`,
     nochDazu: (menge: string) => `kommt neu dazu, ${menge} sind schon abgehakt`,
     nachGeschmack: 'nach Bedarf',
-    aufListe: 'Zutaten auf die Einkaufsliste',
-    aufListeFertig: (zahl: number) =>
-      zahl === 0
-        ? 'Alles schon im Haus, nichts hinzugefügt.'
-        : zahl === 1
-          ? '1 Zutat auf die Einkaufsliste gesetzt.'
-          : `${zahl} Zutaten auf die Einkaufsliste gesetzt.`,
   },
   vorrat: {
     titel: 'Vorrat',
@@ -138,10 +185,17 @@ export const de = {
     fehlt: 'Fehlt',
     hinweis: 'Der Vorrat kennt nur „vorhanden“ oder „nicht vorhanden“, keine Mengen.',
     bald: 'Bald aufbrauchen',
-    baldHeute: 'Haltbarkeit läuft heute ab',
-    baldMorgen: 'noch 1 Tag',
-    baldTage: (tage: number) => `noch ${tage} Tage`,
-    baldUeber: (tage: number) => (tage === 1 ? 'seit 1 Tag über der Haltbarkeit' : `seit ${tage} Tagen über der Haltbarkeit`),
+    /** Ein Text für jede Zahl an Resttagen: positiv, heute, überschritten. */
+    rest: (resttage: number): string =>
+      resttage > 1
+        ? `noch ${resttage} Tage`
+        : resttage === 1
+          ? 'noch 1 Tag'
+          : resttage === 0
+            ? 'Haltbarkeit läuft heute ab'
+            : resttage === -1
+              ? 'seit 1 Tag über der Haltbarkeit'
+              : `seit ${-resttage} Tagen über der Haltbarkeit`,
     baldHinweis: 'Richtwerte ab Kaufdatum. Bitte selbst prüfen, ob etwas noch gut ist.',
   },
   eigenes: {
@@ -155,8 +209,12 @@ export const de = {
     importHinweis:
       'Das Rezept wird nur auf deinem iPhone in deinem Kochbuch gespeichert, zusammen mit dem Link zur Quelle. Fotos werden nicht übernommen.',
     fehler: {
-      adresse: 'Das ist keine gültige Adresse. Sie muss mit https:// beginnen. Kopiere den Link am besten aus dem Browser.',
+      adresse:
+        'Das ist keine gültige Adresse. Sie muss mit https:// oder http:// beginnen. Kopiere den Link am besten aus dem Browser.',
       netz: 'Die Seite ist nicht erreichbar. Prüfe deine Internetverbindung und versuch es noch einmal.',
+      seite:
+        'Die Seite gibt das Rezept nicht heraus. Vielleicht gibt es die Adresse nicht mehr, oder die Seite sperrt das Einlesen. Du kannst das Rezept unten von Hand eintragen.',
+      zuGross: 'Diese Seite ist zu groß zum Einlesen. Du kannst das Rezept unten von Hand eintragen.',
       keineDaten:
         'Auf dieser Seite hat die App kein Rezept zum Einlesen gefunden. Du kannst es unten von Hand eintragen.',
     },
@@ -180,6 +238,10 @@ export const de = {
     entfernen: 'Entfernen',
     speichern: 'Speichern',
     unvollstaendig: 'Es fehlt noch ein Titel und mindestens eine Zutat oder ein Schritt.',
+    mengeFehlt:
+      'Bei mindestens einer Zutat fehlt die Menge. Trag eine Zahl ein, zum Beispiel 200, 1,5 oder 1/2, oder wähle „nach Geschmack“.',
+    portionenPruefen: 'Die Seite nennt keine eindeutige Portionszahl. Bitte prüfe sie.',
+    gekuerzt: 'Das Rezept ist sehr lang. Die App hat nicht alle Zeilen oder nicht den ganzen Text übernommen.',
     loeschen: 'Rezept löschen',
     loeschenFrage: 'Wirklich löschen? Das lässt sich nicht zurücknehmen.',
     loeschenJa: 'Ja, löschen',
@@ -189,6 +251,34 @@ export const de = {
     sonstiges: 'Sonstiges',
   },
   koch: {
+    figuren: {
+      kuerbis: 'Kürbis',
+      pilz: 'Pilz',
+      olive: 'Olive',
+      pflaume: 'Pflaume',
+      kartoffel: 'Kartoffel',
+      avocado: 'Avocado',
+    },
+    welten: {
+      'kuerbis-1': { name: 'Kürbis 1', farben: 'Petrolblau und Kürbisorange' },
+      'kuerbis-2': { name: 'Kürbis 2', farben: 'Tannengrün und Kürbisorange' },
+      'kuerbis-3': { name: 'Kürbis 3', farben: 'Kürbisorange und Petrolblau' },
+      'pilz-1': { name: 'Pilz 1', farben: 'Tannengrün und Terrakotta' },
+      'pilz-2': { name: 'Pilz 2', farben: 'Petrolblau und Orange' },
+      'pilz-3': { name: 'Pilz 3', farben: 'Kakao und Petrolblau' },
+      'olive-1': { name: 'Olive 1', farben: 'Olivgrün und Terrakotta' },
+      'olive-2': { name: 'Olive 2', farben: 'Tomatenrot und Olivgrün' },
+      'olive-3': { name: 'Olive 3', farben: 'Tannengrün und Koralle' },
+      'pflaume-1': { name: 'Pflaume 1', farben: 'Pflaumenblau und Orange' },
+      'pflaume-2': { name: 'Pflaume 2', farben: 'Pflaumenblau und Senfgelb' },
+      'pflaume-3': { name: 'Pflaume 3', farben: 'Orange und Pflaumenblau' },
+      'kartoffel-1': { name: 'Kartoffel 1', farben: 'Petrolblau und Ocker' },
+      'kartoffel-2': { name: 'Kartoffel 2', farben: 'Tannengrün und Orange' },
+      'kartoffel-3': { name: 'Kartoffel 3', farben: 'Tintenblau und Ocker' },
+      'avocado-1': { name: 'Avocado 1', farben: 'Tannengrün und Orange' },
+      'avocado-2': { name: 'Avocado 2', farben: 'Avocadogrün und Koralle' },
+      'avocado-3': { name: 'Avocado 3', farben: 'Terrakotta und Avocadogrün' },
+    },
     startTitel: 'Wer kocht mit dir?',
     startText: 'Such dir deinen Koch und seine Farben aus. Du kannst beides jederzeit in den Einstellungen ändern.',
     figur: 'Kochfigur',
@@ -206,6 +296,7 @@ export const de = {
     tipp: 'Tipp vom Koch',
     timerStart: (dauer: string) => `Timer starten (${dauer})`,
     timerStopp: 'Timer beenden',
+    timerOhneMitteilung: 'Für diesen Timer kommt keine Mitteilung. Er läuft nur in der App.',
     timerLaeuft: (rest: string) => `Timer läuft: ${rest}`,
     timerFertig: 'Timer abgelaufen',
     timerSchritt: (nummer: number, rest: string) => `Schritt ${nummer}: ${rest}`,
@@ -233,26 +324,18 @@ export const de = {
   einstellungen: {
     titel: 'Einstellungen',
     fertig: 'Fertig',
-    bald: 'Bald',
-    punkte: {
-      profil: 'Profil',
-      koch: 'Koch und Farbwelt',
-      ernaehrung: 'Ernährung',
-      haushalt: 'Haushalt',
-      mitteilungen: 'Mitteilungen',
-      apps: 'Verknüpfte Apps',
-      datenschutz: 'Datenschutz',
-      hilfe: 'Hilfe',
-    },
     allergene: 'Die App prüft keine Allergene.',
     haushalt: 'Haushalt',
     personen: 'Personen im Haushalt',
-    personenHinweis: 'Rezepte und Einkaufsliste werden auf diese Zahl umgerechnet.',
+    personenHinweis:
+      'Neue Rezepte und neue Planeinträge starten mit dieser Zahl. Was schon im Plan steht, behält seine Personenzahl.',
     ernaehrung: 'Ernährung',
     ernaehrungHinweis: 'Vorschläge und die Rezeptliste zeigen nur Passendes.',
     magIchNicht: 'Mag ich nicht',
     magIchNichtLeer: 'Du hast noch kein Rezept ausgeschlossen.',
     zuruecknehmen: 'Zurücknehmen',
-    spaeter: 'Kommt später',
+    bilder: 'Rezeptbilder',
+    bilderHinweis:
+      'Die Bilder zu den mitgelieferten Rezepten sind Serviervorschläge und wurden mit KI erzeugt. Dein Gericht kann anders aussehen, und ein Bild kann Beilagen zeigen, die nicht im Rezept stehen.',
   },
 } as const;

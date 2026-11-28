@@ -48,7 +48,7 @@ export default function Vorrat() {
     if (rest === undefined) {
       return undefined;
     }
-    return rest === 1 ? de.vorrat.baldMorgen : rest === 0 ? de.vorrat.baldHeute : de.vorrat.baldUeber(-rest);
+    return de.vorrat.rest(rest);
   };
 
   return (

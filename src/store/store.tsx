@@ -1,17 +1,25 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
 } from 'react';
 
+import { StyleSheet, View } from 'react-native';
+
+import { Basis } from '@/constants/theme';
 import { alsKarte, MITGELIEFERTE_REZEPTE, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import type { Zutat } from '@/lib/katalog';
 import { reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
+
+import { Ladefehler } from '@/components/ladefehler';
+import { Speicherfehler } from '@/components/speicherfehler';
 
 import { ladeZustand, speichereZustand } from './speicher';
 
@@ -26,29 +34,78 @@ const Kontext = createContext<Inhalt | null>(null);
 export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const [zustand, aktion] = useReducer(reduziere, STARTZUSTAND);
   const [geladen, setGeladen] = useState(false);
+  const [ladefehler, setLadefehler] = useState(false);
+  const [versuch, setVersuch] = useState(0);
 
   useEffect(() => {
     let aktiv = true;
-    ladeZustand().then((gespeichert) => {
-      if (aktiv) {
-        aktion({ typ: 'geladen', zustand: gespeichert });
-        setGeladen(true);
+    ladeZustand().then((ergebnis) => {
+      if (!aktiv) {
+        return;
       }
+      if (ergebnis.art === 'fehler') {
+        // Nicht speichern: Sonst würde der leere Startzustand die gespeicherten Daten ersetzen.
+        setLadefehler(true);
+        return;
+      }
+      aktion({ typ: 'geladen', zustand: ergebnis.zustand });
+      setLadefehler(false);
+      setGeladen(true);
     });
     return () => {
       aktiv = false;
     };
-  }, []);
+  }, [versuch]);
+
+  const [ungesichert, setUngesichert] = useState(false);
+  const [speicherversuch, setSpeicherversuch] = useState(0);
+  const schreibnummer = useRef(0);
 
   useEffect(() => {
-    if (geladen) {
-      speichereZustand(zustand);
+    if (!geladen) {
+      return;
     }
-  }, [zustand, geladen]);
+    // Nur das Ergebnis des jüngsten Schreibvorgangs zählt.
+    const nummer = ++schreibnummer.current;
+    speichereZustand(zustand).then((gesichert) => {
+      if (nummer === schreibnummer.current) {
+        setUngesichert(!gesichert);
+      }
+    });
+  }, [zustand, geladen, speicherversuch]);
+  const erneutSpeichern = useCallback(() => setSpeicherversuch((n) => n + 1), []);
+
+  const neuLaden = useCallback(() => {
+    setLadefehler(false);
+    setVersuch((n) => n + 1);
+  }, []);
+  /** Nur auf ausdrücklichen Wunsch: beginnt leer und überschreibt beim nächsten Speichern die alten Daten. */
+  const leerBeginnen = useCallback(() => {
+    aktion({ typ: 'geladen', zustand: STARTZUSTAND });
+    setLadefehler(false);
+    setGeladen(true);
+  }, []);
 
   const inhalt = useMemo(() => ({ zustand, aktion, geladen }), [zustand, geladen]);
-  return <Kontext.Provider value={inhalt}>{children}</Kontext.Provider>;
+  if (ladefehler) {
+    return <Ladefehler onNeuLaden={neuLaden} onLeerBeginnen={leerBeginnen} />;
+  }
+  if (!geladen) {
+    // Kein Bildschirm arbeitet mit dem leeren Startzustand, solange die gespeicherten Daten noch laden.
+    // Sonst könnte ein Formular leer starten und beim Speichern ein vorhandenes Rezept ersetzen.
+    return <View style={styles.leer} />;
+  }
+  return (
+    <Kontext.Provider value={inhalt}>
+      {ungesichert ? <Speicherfehler onErneut={erneutSpeichern} /> : null}
+      {children}
+    </Kontext.Provider>
+  );
 }
+
+const styles = StyleSheet.create({
+  leer: { flex: 1, backgroundColor: Basis.hintergrund },
+});
 
 export function useStore(): Inhalt {
   const inhalt = useContext(Kontext);

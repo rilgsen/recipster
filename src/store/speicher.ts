@@ -5,19 +5,34 @@ import { ausGespeichertem, type Zustand } from '@/lib/zustand';
 /** Einzige Stelle, die weiß, wie der Zustand gespeichert wird (docs/entscheidungen/0002). */
 const SCHLUESSEL = 'recipster.zustand.v1';
 
-export async function ladeZustand(): Promise<Zustand> {
+/**
+ * Ergebnis des Ladens. Ein fehlender Datensatz ist kein Fehler: Dann beginnt die App leer.
+ * Ein Lesefehler oder unlesbare Daten sind ein Fehler: Dann darf nichts überschrieben werden.
+ */
+export type Ladeergebnis = { art: 'ok'; zustand: Zustand } | { art: 'fehler' };
+
+export async function ladeZustand(): Promise<Ladeergebnis> {
   try {
     const text = await AsyncStorage.getItem(SCHLUESSEL);
-    return ausGespeichertem(text ? JSON.parse(text) : null);
+    if (text === null) {
+      return { art: 'ok', zustand: ausGespeichertem(null) };
+    }
+    const roh: unknown = JSON.parse(text);
+    if (!roh || typeof roh !== 'object') {
+      return { art: 'fehler' };
+    }
+    return { art: 'ok', zustand: ausGespeichertem(roh) };
   } catch {
-    return ausGespeichertem(null);
+    return { art: 'fehler' };
   }
 }
 
-export async function speichereZustand(zustand: Zustand): Promise<void> {
+/** Liefert false, wenn das Speichern gescheitert ist, zum Beispiel bei vollem Gerät. Der Store zeigt das an. */
+export async function speichereZustand(zustand: Zustand): Promise<boolean> {
   try {
     await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify(zustand));
+    return true;
   } catch {
-    // Speichern kann bei vollem Gerät scheitern. Die App läuft dann mit dem Stand im Arbeitsspeicher weiter.
+    return false;
   }
 }

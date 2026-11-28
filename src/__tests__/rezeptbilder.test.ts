@@ -18,10 +18,17 @@ describe('Rezeptbilder', () => {
     }
   });
 
-  it('kennt kein Bild zu einem Rezept, das es nicht gibt', () => {
-    const ids = new Set(MITGELIEFERTE_REZEPTE.map((r) => r.id));
-    for (const id of Object.keys(REZEPTBILDER)) {
-      expect(ids.has(id)).toBe(true);
+  it('hat zu jedem mitgelieferten Rezept genau ein Bild und kein Bild ohne Rezept', () => {
+    // Gleichheit, nicht nur Teilmenge: Fehlen Datei und Tabellenzeile zusammen, fällt es hier auf.
+    expect(Object.keys(REZEPTBILDER).sort()).toEqual(MITGELIEFERTE_REZEPTE.map((r) => r.id).sort());
+  });
+
+  it('schließt bei den veganen Nudelgerichten Käse und bei der Shakshuka Brot im Motiv aus', () => {
+    for (const rezept of MITGELIEFERTE_REZEPTE.filter((r) => r.ernaehrung.includes('vegan'))) {
+      if (/pasta|noodle/.test(motive[rezept.id])) {
+        expect(motive[rezept.id]).toMatch(/no cheese/);
+      }
     }
+    expect(motive['shakshuka-feta']).toMatch(/no bread/);
   });
 });
