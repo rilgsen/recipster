@@ -31,6 +31,9 @@ jobs:
       # Erzeugt zuerst die Routentypen von Expo Router, damit ein falsches Navigationsziel auffällt.
       - name: Typprüfung
         run: npm run typecheck
+      # Die Liste der Rezeptbilder wird erzeugt und muss zum Ordner passen.
+      - name: Bildliste aktuell
+        run: npm run bildliste && git diff --exit-code src/lib/rezeptbilder.ts
       - name: Unit-Tests
         run: npm test -- --ci
       - name: Build (iOS-Bundle)

@@ -1,3 +1,4 @@
+import { Rezeptbild } from '@/components/rezeptbild';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -54,6 +55,7 @@ export default function RezeptSeite() {
   return (
     <ScrollView style={styles.seite} contentContainerStyle={styles.inhalt}>
       <Stack.Screen options={{ title: '' }} />
+      <Rezeptbild rezept={rezept} art="gross" />
       <Text style={styles.titel} accessibilityRole="header">
         {rezept.titel}
       </Text>

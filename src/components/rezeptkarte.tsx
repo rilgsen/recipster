@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Rezeptbild } from '@/components/rezeptbild';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
@@ -24,9 +25,7 @@ export function Rezeptkarte({ rezept, onPress, zusatz }: Props) {
       accessibilityRole="button"
       accessibilityLabel={`${rezept.titel}, ${angaben.join(', ')}`}
       style={({ pressed }) => [styles.karte, pressed && styles.gedrueckt]}>
-      <View style={[styles.marke, { backgroundColor: farben.ton }]}>
-        <Text style={[styles.markeText, { color: farben.primaer }]}>{rezept.schwerpunkt[0] ?? ''}</Text>
-      </View>
+      <Rezeptbild rezept={rezept} art="klein" />
       <View style={styles.text}>
         <Text style={styles.titel}>{rezept.titel}</Text>
         <Text style={styles.angaben}>{angaben.join(' · ')}</Text>
@@ -49,19 +48,6 @@ const styles = StyleSheet.create({
   },
   gedrueckt: {
     opacity: 0.7,
-  },
-  marke: {
-    width: 64,
-    minHeight: 64,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Abstand.xs,
-  },
-  markeText: {
-    fontFamily: Schrift.textFett,
-    fontSize: 12,
-    textAlign: 'center',
   },
   text: {
     flex: 1,
