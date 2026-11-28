@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -5,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { de } from '@/i18n/de';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: () => [true, null] }));
 jest.mock('@/lib/mitteilungen', () => ({
@@ -55,7 +56,6 @@ describe('Navigation', () => {
     await fireEvent.press(screen.getByLabelText(de.menue.oeffnen));
     await waitFor(() => expect(app.getPathname()).toBe('/einstellungen'));
     await act(async () => {
-      const { router } = require('expo-router');
       router.back();
     });
     await waitFor(() => expect(app.getPathname()).toBe('/'));
