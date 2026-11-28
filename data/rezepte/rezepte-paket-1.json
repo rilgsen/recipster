@@ -71,7 +71,7 @@
           "text": "Backofen auf 200 Grad Umluft vorheizen."
         },
         {
-          "text": "Hähnchen mit 1 EL Öl, Paprikapulver und Salz einreiben und auf ein Blech legen."
+          "text": "Hähnchen mit etwas Öl, Paprikapulver und Salz einreiben und auf ein Blech legen."
         },
         {
           "text": "20 Minuten backen.",
@@ -666,7 +666,7 @@
           "timer_sekunden": 60
         },
         {
-          "text": "Alles auf zwei Dosen verteilen.",
+          "text": "Alles auf eine Dose je Portion verteilen.",
           "tipp": "Hält sich im Kühlschrank drei Tage und lässt sich gut aufwärmen."
         }
       ]
@@ -922,7 +922,7 @@
       ],
       "schritte": [
         {
-          "text": "Quark, Eier, Haferflocken, Backpulver, Zimt und eine zerdrückte Banane zu einem Teig verrühren."
+          "text": "Quark, Eier, Haferflocken, Backpulver, Zimt und die zerdrückte Banane zu einem Teig verrühren."
         },
         {
           "text": "5 Minuten quellen lassen.",
@@ -1009,7 +1009,7 @@
       ],
       "schritte": [
         {
-          "text": "Kartoffeln in kleine Würfel schneiden und in 1 EL Öl 12 Minuten braten, dabei öfter wenden.",
+          "text": "Kartoffeln in kleine Würfel schneiden und in etwas Öl 12 Minuten braten, dabei öfter wenden.",
           "timer_sekunden": 720
         },
         {

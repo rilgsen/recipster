@@ -164,3 +164,13 @@ describe('„Immer im Haus“ und Zusätze (Befunde 8 und 9)', () => {
     expect(posten.find((p) => p.zutat.id === 'paprika')?.rezepte).toEqual(mitPaprika.slice(0, 2).map((r) => r.titel));
   });
 });
+
+describe('Kochschritte ohne feste Mengen (Codex-Befund 11)', () => {
+  it('nennt in keinem Schritt eine Zahl mit Mengeneinheit, weil sie bei anderer Portionszahl falsch wäre', () => {
+    const muster = /\d+\s*(EL|TL|g|kg|ml|l|Stück|Dosen?|Eier|Portionen)\b/;
+    const treffer = MITGELIEFERTE_REZEPTE.flatMap((rezept) =>
+      rezept.schritte.filter((schritt) => muster.test(schritt.text)).map((schritt) => `${rezept.id}: ${schritt.text}`)
+    );
+    expect(treffer).toEqual([]);
+  });
+});
