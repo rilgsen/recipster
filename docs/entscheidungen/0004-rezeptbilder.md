@@ -1,6 +1,6 @@
 # 0004 Rezeptbilder
 
-Stand 28.11.2026. Status: Weg entschieden, Bildgenerator offen (Entscheidung von Rasmus).
+Stand 28.11.2026. Status: umgesetzt, Bilder erzeugt.
 
 ## Entscheidung
 
@@ -24,3 +24,9 @@ Stand 28.11.2026. Status: Weg entschieden, Bildgenerator offen (Entscheidung von
 ## Nachtrag 28.11.2026: Probelauf
 
 Rasmus hat den Probelauf mit einem Schlüssel aus AI Studio gestartet. Die API antwortete mit HTTP 402 „prepayment credits are depleted“: Das Projekt braucht vorausbezahltes Guthaben, das Testguthaben von Google Cloud griff so nicht. Es wurde kein Bild erzeugt. Rasmus gibt dafür kein Geld aus und erzeugt die Bilder von Hand über sein Abo. Das Skript bleibt für spätere Rezeptpakete und beendet sich nach einem Fehler jetzt ohne Absturz unter Windows. Mit einem Schlüssel, der Guthaben hat, ist es weiter ungeprüft.
+
+## Nachtrag 28.11.2026: Bilder erzeugt
+
+Rasmus hat 5 Euro Guthaben in AI Studio aufgeladen und alle 33 Bilder mit `npm run bilder` unter Windows erzeugt (Modell `gemini-3.1-flash-image`). Das Skript ist damit mit einem echten Schlüssel gelaufen. Die Bilder waren je knapp 1 MB groß und sind auf JPEG-Qualität 76 neu gespeichert, zusammen 6,1 MB. Die Originale stehen im Commit `addc143`.
+
+Eigenprüfung durch Claude, jedes Bild angesehen: Alle 33 zeigen das Gericht des Rezepts, kein Bild enthält Text oder Menschen. Abweichungen sind Garnituren, die nicht im Rezept stehen: Dill auf dem Lachs, Basilikum und geriebener Käse bei beiden Nudelgerichten, Brot neben der Shakshuka, Koriander und Chili im Garnelen-Curry, Petersilie an mehreren Stellen. Die Linsen-Bolognese zeigt Spaghetti. Ob das so bleibt, entscheidet Rasmus.
