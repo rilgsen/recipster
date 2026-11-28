@@ -99,29 +99,45 @@ export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
     );
 }
 
-export type FreierPosten = { schluessel: string; planId: string; text: string; rezept: string };
+export type FreierPosten = {
+  schluessel: string;
+  planId: string;
+  /** Kennung der Zeile im Rezept: Stelle und Text. Zwei gleichlautende Zeilen bleiben so getrennt. */
+  zeile: string;
+  text: string;
+  rezept: string;
+};
+
+/** Kennung einer freien Zutatenzeile innerhalb ihres Rezepts. */
+export function freieZeile(index: number, text: string): string {
+  return `${index}:${text}`;
+}
 
 /**
  * Freie Zutatenzeilen eigener Rezepte im Zeitraum (Regel E7). Sie stehen als Text auf der Liste,
  * werden nicht zusammengezählt und nicht mit dem Vorrat abgeglichen.
  */
 export function freiePosten(
-  anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezeptNach' | 'von' | 'bis'>
+  anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezeptNach'> & { von?: Tag; bis?: Tag }
 ): FreierPosten[] {
   const liste: FreierPosten[] = [];
   for (const eintrag of anfrage.plan) {
     if (eintrag.gekocht || !eintrag.rezeptId) {
       continue;
     }
-    if (tageZwischen(anfrage.von, eintrag.datum) < 0 || tageZwischen(eintrag.datum, anfrage.bis) < 0) {
+    if (anfrage.von && tageZwischen(anfrage.von, eintrag.datum) < 0) {
+      continue;
+    }
+    if (anfrage.bis && tageZwischen(eintrag.datum, anfrage.bis) < 0) {
       continue;
     }
     const rezept = anfrage.rezeptNach.get(eintrag.rezeptId);
-    for (const text of rezept?.freie_zutaten ?? []) {
-      if (!eintrag.freiErledigt?.includes(text)) {
-        liste.push({ schluessel: `frei:${eintrag.id}:${text}`, planId: eintrag.id, text, rezept: rezept!.titel });
+    (rezept?.freie_zutaten ?? []).forEach((text, index) => {
+      const zeile = freieZeile(index, text);
+      if (!eintrag.freiErledigt?.includes(zeile)) {
+        liste.push({ schluessel: `frei:${eintrag.id}:${zeile}`, planId: eintrag.id, zeile, text, rezept: rezept!.titel });
       }
-    }
+    });
   }
   return liste;
 }
@@ -152,6 +168,56 @@ export function mitHaken(posten: readonly Posten[], haken: Haken): Listenposten[
     }
     return { ...p, menge: p.menge - gemerkt, abgehakt: false, schonAbgehakt: gemerkt };
   });
+}
+
+export type Abschluss = {
+  /** Zutaten, die in den Vorrat gebucht werden. */
+  gekauft: { zutatId: string; name: string }[];
+  /** Freie Zeilen, die als eingekauft gelten. */
+  freiGekauft: { planId: string; zeile: string }[];
+  /** Haken, die stehen bleiben, weil der Posten nur zum Teil gekauft ist. */
+  behalten: string[];
+};
+
+/**
+ * Leitet den Abschluss des Einkaufs aus den gespeicherten Haken ab (Regeln E4 und E5),
+ * nicht aus dem, was gerade auf dem Bildschirm steht:
+ * - Jeder Haken an einer Katalogzutat wird in den Vorrat gebucht, auch wenn der Posten im
+ *   gewählten Zeitraum nicht sichtbar ist. Abgehakt heißt gekauft.
+ * - Ist der Bedarf nach dem Abhaken gestiegen und der Rest noch offen, wird nichts gebucht.
+ *   Der Haken bleibt mit der gekauften Menge stehen, damit der Rest auf der Liste bleibt.
+ * - Haken an freien Zeilen gelten für ihren Planeintrag, auch außerhalb des Zeitraums.
+ * - Haken ohne Zutat oder ohne Planeintrag verfallen.
+ *
+ * `posten` muss ohne Zeitgrenze berechnet sein, damit ein Teilkauf auch dann erkannt wird,
+ * wenn der Bedarf außerhalb des angezeigten Zeitraums liegt.
+ */
+export function planeAbschluss(anfrage: {
+  haken: Haken;
+  posten: readonly Listenposten[];
+  plan: readonly Planeintrag[];
+  rezeptNach: ReadonlyMap<string, Rezept>;
+  katalog: ReadonlyMap<string, Zutat>;
+}): Abschluss {
+  const { haken, posten, katalog } = anfrage;
+  const teilweise = new Set(posten.filter((p) => p.schonAbgehakt !== undefined).map((p) => p.zutat.id));
+  const gekauft: Abschluss['gekauft'] = [];
+  const behalten: string[] = [];
+  for (const schluessel of Object.keys(haken)) {
+    const zutat = katalog.get(schluessel);
+    if (!zutat) {
+      continue;
+    }
+    if (teilweise.has(schluessel)) {
+      behalten.push(schluessel);
+    } else {
+      gekauft.push({ zutatId: zutat.id, name: zutat.name });
+    }
+  }
+  const freiGekauft = freiePosten({ plan: anfrage.plan, rezeptNach: anfrage.rezeptNach })
+    .filter((f) => f.schluessel in haken)
+    .map((f) => ({ planId: f.planId, zeile: f.zeile }));
+  return { gekauft, freiGekauft, behalten };
 }
 
 export function nachAbteilung<T extends Posten>(posten: readonly T[]): { abteilung: string; posten: T[] }[] {

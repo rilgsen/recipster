@@ -16,6 +16,13 @@ export const de = {
     heute: 'Heute',
     morgen: 'Morgen',
   },
+  ladefehler: {
+    titel: 'Deine Daten konnten nicht geladen werden',
+    text: 'Plan, Vorrat und eigene Rezepte sind noch gespeichert, ließen sich aber gerade nicht lesen. Es wurde nichts überschrieben.',
+    neuLaden: 'Erneut laden',
+    leerBeginnen: 'Leer beginnen',
+    leerHinweis: '„Leer beginnen“ ersetzt die gespeicherten Daten. Das lässt sich nicht rückgängig machen.',
+  },
   menue: {
     oeffnen: 'Einstellungen öffnen',
   },
@@ -104,14 +111,29 @@ export const de = {
     zeitraum: (tage: number) => `Nächste ${tage} Tage`,
     leer: 'Deine Liste ist leer.',
     leerTipp: 'Plane Gerichte in der Woche, dann erscheinen die Zutaten hier von selbst.',
-    allesDa: 'Für deinen Plan hast du alles im Haus.',
+    allesDa: 'Für deinen Plan in diesem Zeitraum hast du alles im Haus.',
     vorratPruefen: 'Vorrat prüfen',
     vorratHinweis: 'Hake vor dem Einkauf ab, was du schon zu Hause hast.',
     abschliessen: 'Einkauf abschließen',
-    abschliessenHinweis: (zahl: number) =>
+    abschliessenHinweis: (inVorrat: number, sonst: number) => {
+      const vorrat =
+        inVorrat === 0
+          ? ''
+          : inVorrat === 1
+            ? '1 abgehakte Zutat wandert in den Vorrat.'
+            : `${inVorrat} abgehakte Zutaten wandern in den Vorrat.`;
+      const rest =
+        sonst === 0
+          ? ''
+          : sonst === 1
+            ? '1 weiterer abgehakter Eintrag verschwindet von der Liste.'
+            : `${sonst} weitere abgehakte Einträge verschwinden von der Liste.`;
+      return [vorrat, rest].filter(Boolean).join(' ');
+    },
+    abschliessenOffen: (zahl: number) =>
       zahl === 1
-        ? '1 abgehakter Eintrag wandert in den Vorrat.'
-        : `${zahl} abgehakte Einträge wandern in den Vorrat.`,
+        ? '1 Zutat bleibt offen, weil noch ein Rest fehlt.'
+        : `${zahl} Zutaten bleiben offen, weil noch ein Rest fehlt.`,
     eigene: 'Eigene Einträge',
     eigenePlatzhalter: 'Ich brauche noch …',
     hinzufuegen: 'Hinzufügen',

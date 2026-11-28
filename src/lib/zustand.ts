@@ -58,7 +58,10 @@ export type Planeintrag = {
   /** Personen, für die gekocht wird. */
   portionen: number;
   gekocht: boolean;
-  /** Freie Zutatenzeilen eines eigenen Rezepts, die schon eingekauft sind (Regel E7). */
+  /**
+   * Freie Zutatenzeilen eines eigenen Rezepts, die schon eingekauft sind (Regel E7),
+   * als Kennung aus Stelle und Text, zum Beispiel „0:1 Becher Schmand“.
+   */
   freiErledigt?: string[];
 };
 
@@ -110,7 +113,9 @@ export type Aktion =
       typ: 'einkaufAbschliessen';
       heute: Tag;
       gekauft: { zutatId: string; name: string }[];
-      freiGekauft?: { planId: string; text: string }[];
+      freiGekauft?: { planId: string; zeile: string }[];
+      /** Haken, die stehen bleiben, weil der Posten nur zum Teil gekauft ist (Regel E5). */
+      behalten?: string[];
     }
   | { typ: 'eigenesRezeptSpeichern'; rezept: Rezept }
   | { typ: 'eigenesRezeptLoeschen'; id: string }
@@ -223,14 +228,18 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
           frei.length === 0
             ? zustand.plan
             : zustand.plan.map((e) => {
-                const texte = frei.filter((f) => f.planId === e.id).map((f) => f.text);
+                const texte = frei.filter((f) => f.planId === e.id).map((f) => f.zeile);
                 return texte.length === 0
                   ? e
                   : { ...e, freiErledigt: [...new Set([...(e.freiErledigt ?? []), ...texte])] };
               }),
         vorrat,
         kaufzaehler,
-        einkaufAbgehakt: {},
+        einkaufAbgehakt: Object.fromEntries(
+          (aktion.behalten ?? [])
+            .filter((schluessel) => schluessel in zustand.einkaufAbgehakt)
+            .map((schluessel) => [schluessel, zustand.einkaufAbgehakt[schluessel]])
+        ),
         einkaufHand: zustand.einkaufHand.filter((e) => !e.abgehakt),
       };
     }

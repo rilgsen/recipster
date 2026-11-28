@@ -8,12 +8,21 @@ import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
 import { plusTage } from '@/lib/datum';
-import { berechneEinkaufsliste, freiePosten, haeufigGekauft, mitHaken, nachAbteilung } from '@/lib/einkauf';
+import {
+  berechneEinkaufsliste,
+  freiePosten,
+  haeufigGekauft,
+  mitHaken,
+  nachAbteilung,
+  planeAbschluss,
+} from '@/lib/einkauf';
 import { formatiereMenge, zutatName } from '@/lib/mengen';
 import { neueId } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
 const ZEITRAEUME = [7, 14];
+/** Obere Grenze für „alle künftigen Planeinträge“. */
+const FERN = '9999-12-31';
 
 export default function Einkauf() {
   const router = useRouter();
@@ -35,18 +44,43 @@ export default function Einkauf() {
       }),
     [zustand.plan, zustand.vorrat, rezeptNach, katalog, heute, tage]
   );
-  const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis: plusTage(heute, tage - 1) });
-  const freiAbgehakt = frei.filter((f) => f.schluessel in zustand.einkaufAbgehakt);
+  const bis = plusTage(heute, tage - 1);
+  const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis });
   const posten = mitHaken(berechnet, zustand.einkaufAbgehakt);
   const gruppen = nachAbteilung(posten);
-  // Auch ein Posten, der nach einer Planänderung wieder offen ist, wurde schon einmal gekauft.
-  const abgehaktePosten = posten.filter((p) => p.abgehakt || p.schonAbgehakt !== undefined);
-  const abgehakt =
-    abgehaktePosten.length + freiAbgehakt.length + zustand.einkaufHand.filter((e) => e.abgehakt).length;
-  const hatGeplantes = zustand.plan.some((e) => e.rezeptId && !e.gekocht && e.datum >= heute);
+  // Der Abschluss richtet sich nach den gespeicherten Haken, nicht nach dem gewählten Zeitraum.
+  const abschluss = useMemo(
+    () =>
+      planeAbschluss({
+        haken: zustand.einkaufAbgehakt,
+        posten: mitHaken(
+          berechneEinkaufsliste({
+            plan: zustand.plan,
+            rezeptNach,
+            katalog,
+            vorrat: zustand.vorrat,
+            von: heute,
+            bis: FERN,
+          }),
+          zustand.einkaufAbgehakt
+        ),
+        plan: zustand.plan,
+        rezeptNach,
+        katalog,
+      }),
+    [zustand.einkaufAbgehakt, zustand.plan, zustand.vorrat, rezeptNach, katalog, heute]
+  );
+  const handAbgehakt = zustand.einkaufHand.filter((e) => e.abgehakt).length;
+  const inVorrat = abschluss.gekauft.length;
+  const erledigt = inVorrat + abschluss.freiGekauft.length + handAbgehakt;
+  // Derselbe gefilterte Plan wie für die Liste: im Zeitraum, nicht gekocht, Rezept vorhanden.
+  const hatGeplantes = zustand.plan.some(
+    (e) => e.rezeptId && !e.gekocht && e.datum >= heute && e.datum <= bis && rezeptNach.has(e.rezeptId)
+  );
 
   const aufListe = new Set([
     ...posten.map((p) => p.zutat.name.toLowerCase()),
+    ...frei.map((f) => f.text.toLowerCase()),
     ...zustand.einkaufHand.map((e) => e.text.toLowerCase()),
   ]);
   const haeufig = haeufigGekauft(zustand.kaufzaehler, aufListe);
@@ -184,20 +218,16 @@ export default function Einkauf() {
         </Abschnitt>
       ) : null}
 
-      {abgehakt > 0 ? (
+      {erledigt > 0 ? (
         <View style={styles.block}>
           <Knopf
             titel={de.einkauf.abschliessen}
-            onPress={() =>
-              aktion({
-                typ: 'einkaufAbschliessen',
-                heute,
-                gekauft: abgehaktePosten.map((p) => ({ zutatId: p.zutat.id, name: p.zutat.name })),
-                freiGekauft: freiAbgehakt.map((f) => ({ planId: f.planId, text: f.text })),
-              })
-            }
+            onPress={() => aktion({ typ: 'einkaufAbschliessen', heute, ...abschluss })}
           />
-          <Text style={styles.hinweis}>{de.einkauf.abschliessenHinweis(abgehakt)}</Text>
+          <Text style={styles.hinweis}>{de.einkauf.abschliessenHinweis(inVorrat, erledigt - inVorrat)}</Text>
+          {abschluss.behalten.length > 0 ? (
+            <Text style={styles.hinweis}>{de.einkauf.abschliessenOffen(abschluss.behalten.length)}</Text>
+          ) : null}
         </View>
       ) : null}
     </ScrollView>

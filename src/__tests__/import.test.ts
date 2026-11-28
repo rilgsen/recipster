@@ -180,16 +180,22 @@ describe('Eigene Rezepte im Zustand (I5, S7-3, S7-4, S8-2)', () => {
       bis: '2026-12-06',
     });
     expect(freiePosten(anfrage())).toEqual([
-      { schluessel: 'frei:p1:1 Becher Schmand', planId: 'p1', text: '1 Becher Schmand', rezept: 'Omas Auflauf' },
+      {
+        schluessel: 'frei:p1:0:1 Becher Schmand',
+        planId: 'p1',
+        zeile: '0:1 Becher Schmand',
+        text: '1 Becher Schmand',
+        rezept: 'Omas Auflauf',
+      },
     ]);
     z = reduziere(z, {
       typ: 'einkaufAbschliessen',
       heute: '2026-11-30',
       gekauft: [],
-      freiGekauft: [{ planId: 'p1', text: '1 Becher Schmand' }],
+      freiGekauft: [{ planId: 'p1', zeile: '0:1 Becher Schmand' }],
     });
     expect(freiePosten(anfrage())).toEqual([]);
-    expect(ausGespeichertem(JSON.parse(JSON.stringify(z))).plan[0].freiErledigt).toEqual(['1 Becher Schmand']);
+    expect(ausGespeichertem(JSON.parse(JSON.stringify(z))).plan[0].freiErledigt).toEqual(['0:1 Becher Schmand']);
   });
 
   it('lässt Plan, Vorrat und eigene Rezepte unberührt, wenn sich der mitgelieferte Bestand ändert (S8-2)', () => {

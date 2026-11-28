@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -12,6 +13,8 @@ import {
 import { alsKarte, MITGELIEFERTE_REZEPTE, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import type { Zutat } from '@/lib/katalog';
 import { reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
+
+import { Ladefehler } from '@/components/ladefehler';
 
 import { ladeZustand, speichereZustand } from './speicher';
 
@@ -26,19 +29,28 @@ const Kontext = createContext<Inhalt | null>(null);
 export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const [zustand, aktion] = useReducer(reduziere, STARTZUSTAND);
   const [geladen, setGeladen] = useState(false);
+  const [ladefehler, setLadefehler] = useState(false);
+  const [versuch, setVersuch] = useState(0);
 
   useEffect(() => {
     let aktiv = true;
-    ladeZustand().then((gespeichert) => {
-      if (aktiv) {
-        aktion({ typ: 'geladen', zustand: gespeichert });
-        setGeladen(true);
+    ladeZustand().then((ergebnis) => {
+      if (!aktiv) {
+        return;
       }
+      if (ergebnis.art === 'fehler') {
+        // Nicht speichern: Sonst würde der leere Startzustand die gespeicherten Daten ersetzen.
+        setLadefehler(true);
+        return;
+      }
+      aktion({ typ: 'geladen', zustand: ergebnis.zustand });
+      setLadefehler(false);
+      setGeladen(true);
     });
     return () => {
       aktiv = false;
     };
-  }, []);
+  }, [versuch]);
 
   useEffect(() => {
     if (geladen) {
@@ -46,7 +58,21 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
     }
   }, [zustand, geladen]);
 
+  const neuLaden = useCallback(() => {
+    setLadefehler(false);
+    setVersuch((n) => n + 1);
+  }, []);
+  /** Nur auf ausdrücklichen Wunsch: beginnt leer und überschreibt beim nächsten Speichern die alten Daten. */
+  const leerBeginnen = useCallback(() => {
+    aktion({ typ: 'geladen', zustand: STARTZUSTAND });
+    setLadefehler(false);
+    setGeladen(true);
+  }, []);
+
   const inhalt = useMemo(() => ({ zustand, aktion, geladen }), [zustand, geladen]);
+  if (ladefehler) {
+    return <Ladefehler onNeuLaden={neuLaden} onLeerBeginnen={leerBeginnen} />;
+  }
   return <Kontext.Provider value={inhalt}>{children}</Kontext.Provider>;
 }
 
