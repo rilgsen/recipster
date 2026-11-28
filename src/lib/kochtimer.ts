@@ -1,5 +1,5 @@
 import { storniereMitteilung } from './mitteilungen';
-import { entwerteStarts } from './timer';
+import { entwerteStarts, vergissStartsVon } from './timer';
 import type { Kochtimer } from './zustand';
 
 /**
@@ -9,9 +9,14 @@ import type { Kochtimer } from './zustand';
  */
 export function beendeTimerVon(rezeptId: string, timer: readonly Kochtimer[]): void {
   entwerteStarts(rezeptId);
+  // Auch Timer, die gerade erst gestartet sind und im übergebenen Stand noch fehlen.
+  const kennungen = new Set(vergissStartsVon(rezeptId));
   for (const eintrag of timer) {
-    if (eintrag.rezeptId === rezeptId) {
-      storniereMitteilung(eintrag.mitteilungId);
+    if (eintrag.rezeptId === rezeptId && eintrag.mitteilungId) {
+      kennungen.add(eintrag.mitteilungId);
     }
+  }
+  for (const kennung of kennungen) {
+    storniereMitteilung(kennung);
   }
 }

@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -18,6 +19,7 @@ import type { Zutat } from '@/lib/katalog';
 import { reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
 
 import { Ladefehler } from '@/components/ladefehler';
+import { Speicherfehler } from '@/components/speicherfehler';
 
 import { ladeZustand, speichereZustand } from './speicher';
 
@@ -55,11 +57,23 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
     };
   }, [versuch]);
 
+  const [ungesichert, setUngesichert] = useState(false);
+  const [speicherversuch, setSpeicherversuch] = useState(0);
+  const schreibnummer = useRef(0);
+
   useEffect(() => {
-    if (geladen) {
-      speichereZustand(zustand);
+    if (!geladen) {
+      return;
     }
-  }, [zustand, geladen]);
+    // Nur das Ergebnis des jüngsten Schreibvorgangs zählt.
+    const nummer = ++schreibnummer.current;
+    speichereZustand(zustand).then((gesichert) => {
+      if (nummer === schreibnummer.current) {
+        setUngesichert(!gesichert);
+      }
+    });
+  }, [zustand, geladen, speicherversuch]);
+  const erneutSpeichern = useCallback(() => setSpeicherversuch((n) => n + 1), []);
 
   const neuLaden = useCallback(() => {
     setLadefehler(false);
@@ -81,7 +95,12 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
     // Sonst könnte ein Formular leer starten und beim Speichern ein vorhandenes Rezept ersetzen.
     return <View style={styles.leer} />;
   }
-  return <Kontext.Provider value={inhalt}>{children}</Kontext.Provider>;
+  return (
+    <Kontext.Provider value={inhalt}>
+      {ungesichert ? <Speicherfehler onErneut={erneutSpeichern} /> : null}
+      {children}
+    </Kontext.Provider>
+  );
 }
 
 const styles = StyleSheet.create({

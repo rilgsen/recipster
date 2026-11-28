@@ -17,7 +17,11 @@ export type Zustand = {
    * Haken an berechneten Posten, nach Zutatenkennung. Gemerkt wird die Menge in der Basiseinheit,
    * die beim Abhaken auf der Liste stand, null bei einem Posten ohne Menge.
    */
+  /** Fassung des gespeicherten Formats. Ältere Stände werden beim Laden einmal umgewandelt. */
+  datenstand: number;
   einkaufAbgehakt: Record<string, number | null>;
+  /** Bis zu welchem Tag die Liste reichte, als die Zutat abgehakt wurde (Regel E4). */
+  einkaufHakenBis: Record<string, Tag>;
   /** Einträge von Hand. Sie überstehen jede Neuberechnung. */
   einkaufHand: Handeintrag[];
   /** Wie oft etwas gekauft wurde, für „Häufig gekauft“. Schlüssel ist der Name in Kleinbuchstaben. */
@@ -84,13 +88,18 @@ export type Rezeptstatus = {
   zuletztGekocht?: string;
 };
 
+/** 2: Freie Zeilen werden über Stelle und Text gemerkt („0:1 Becher Schmand“), nicht mehr nur über den Text. */
+const DATENSTAND = 2;
+
 export const STARTZUSTAND: Zustand = {
   version: 1,
   einstellungen: { personen: 2, ernaehrung: [], kochwelt: 'kuerbis-1' },
   rezeptstatus: {},
   plan: [],
   vorrat: {},
+  datenstand: DATENSTAND,
   einkaufAbgehakt: {},
+  einkaufHakenBis: {},
   einkaufHand: [],
   kaufzaehler: {},
   timer: [],
@@ -107,7 +116,7 @@ export type Aktion =
   | { typ: 'planEntfernen'; id: string }
   | { typ: 'planVerschieben'; id: string; datum: Tag; mahlzeit?: Mahlzeit }
   | { typ: 'planPortionen'; id: string; portionen: number }
-  | { typ: 'einkaufHaken'; zutatId: string; aktiv: boolean; menge: number | null }
+  | { typ: 'einkaufHaken'; zutatId: string; aktiv: boolean; menge: number | null; bis?: Tag }
   | { typ: 'einkaufHandHinzu'; id: string; text: string }
   | { typ: 'einkaufHandHaken'; id: string; aktiv: boolean }
   | { typ: 'einkaufHandEntfernen'; id: string }
@@ -183,12 +192,19 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
       };
     case 'einkaufHaken': {
       const abgehakt = { ...zustand.einkaufAbgehakt };
+      const hakenBis = { ...zustand.einkaufHakenBis };
       if (aktion.aktiv) {
         abgehakt[aktion.zutatId] = aktion.menge;
+        // Der Haken reicht so weit wie die weiteste Liste, auf der er gesetzt wurde.
+        const bisher = hakenBis[aktion.zutatId];
+        if (aktion.bis && (!bisher || bisher < aktion.bis)) {
+          hakenBis[aktion.zutatId] = aktion.bis;
+        }
       } else {
         delete abgehakt[aktion.zutatId];
+        delete hakenBis[aktion.zutatId];
       }
-      return { ...zustand, einkaufAbgehakt: abgehakt };
+      return { ...zustand, einkaufAbgehakt: abgehakt, einkaufHakenBis: hakenBis };
     }
     case 'einkaufHandHinzu': {
       const text = aktion.text.trim();
@@ -246,6 +262,11 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
           (aktion.behalten ?? [])
             .filter((schluessel) => schluessel in zustand.einkaufAbgehakt)
             .map((schluessel) => [schluessel, zustand.einkaufAbgehakt[schluessel]])
+        ),
+        einkaufHakenBis: Object.fromEntries(
+          (aktion.behalten ?? [])
+            .filter((schluessel) => schluessel in zustand.einkaufAbgehakt && schluessel in zustand.einkaufHakenBis)
+            .map((schluessel) => [schluessel, zustand.einkaufHakenBis[schluessel]])
         ),
         einkaufHand: zustand.einkaufHand.filter((e) => !e.abgehakt),
       };
@@ -341,15 +362,23 @@ export function ausGespeichertem(roh: unknown): Zustand {
  * getrennte Haken haben. Ein alter Eintrag gilt für jede Zeile mit diesem Text, so wie früher.
  */
 function mitZeilenkennungen(zustand: Zustand): Zustand {
+  if (zustand.datenstand >= DATENSTAND) {
+    return zustand;
+  }
   const zeilenVon = (rezeptId: string | undefined) =>
     (zustand.eigeneRezepte.find((r) => r.id === rezeptId)?.freie_zutaten ?? []).map((text, index) => ({
       text,
       kennung: `${index}:${text}`,
     }));
-  const neu = (eintrag: string, zeilen: { text: string; kennung: string }[]) =>
-    zeilen.some((z) => z.kennung === eintrag)
-      ? [eintrag]
-      : zeilen.filter((z) => z.text === eintrag).map((z) => z.kennung);
+  const neu = (eintrag: string, zeilen: { text: string; kennung: string }[]) => {
+    const alsKennung = zeilen.some((z) => z.kennung === eintrag);
+    const alsText = zeilen.filter((z) => z.text === eintrag).map((z) => z.kennung);
+    if (alsKennung && alsText.length > 0) {
+      // Mehrdeutig: Der alte Text sieht aus wie eine neue Kennung. Die Zeile bleibt offen, statt die falsche abzuhaken.
+      return [];
+    }
+    return alsKennung ? [eintrag] : alsText;
+  };
 
   const plan = zustand.plan.map((e) => {
     if (!e.freiErledigt || e.freiErledigt.length === 0) {
@@ -372,7 +401,7 @@ function mitZeilenkennungen(zustand: Zustand): Zustand {
       einkaufAbgehakt[vorn + kennung] = wert;
     }
   }
-  return { ...zustand, plan, einkaufAbgehakt };
+  return { ...zustand, plan, einkaufAbgehakt, datenstand: DATENSTAND };
 }
 
 function leseGespeichertes(roh: unknown): Zustand {
@@ -384,6 +413,7 @@ function leseGespeichertes(roh: unknown): Zustand {
     daten.einstellungen && typeof daten.einstellungen === 'object' ? daten.einstellungen : {};
   return {
     version: 1,
+    datenstand: typeof daten.datenstand === 'number' ? daten.datenstand : 1,
     einstellungen: {
       personen: begrenzePersonen(
         typeof einstellungen.personen === 'number' ? einstellungen.personen : STARTZUSTAND.einstellungen.personen
@@ -430,6 +460,9 @@ function leseGespeichertes(roh: unknown): Zustand {
             )
           )
         : {},
+    einkaufHakenBis: eintraege(daten.einkaufHakenBis, (wert) =>
+      typeof wert === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(wert) ? wert : null
+    ),
     einkaufHand: Array.isArray(daten.einkaufHand)
       ? daten.einkaufHand
           .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())

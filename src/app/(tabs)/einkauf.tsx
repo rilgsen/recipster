@@ -9,13 +9,13 @@ import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
 import { plusTage } from '@/lib/datum';
 import {
-  berechneEinkaufsliste,
+  berechneListeMitHaken,
   freiePosten,
   haeufigGekauft,
-  mitHaken,
   nachAbteilung,
   nichtBerechenbar,
   planeAbschluss,
+  weitesterHorizont,
 } from '@/lib/einkauf';
 import { formatiereMenge, zutatName } from '@/lib/mengen';
 import { neueId } from '@/lib/zustand';
@@ -31,25 +31,39 @@ export default function Einkauf() {
   const [tage, setTage] = useState(7);
   const [eingabe, setEingabe] = useState('');
 
-  const berechnet = useMemo(
-    () =>
-      berechneEinkaufsliste({
-        plan: zustand.plan,
-        rezeptNach,
-        katalog,
-        vorrat: zustand.vorrat,
-        von: heute,
-        bis: plusTage(heute, tage - 1),
-      }),
-    [zustand.plan, zustand.vorrat, rezeptNach, katalog, heute, tage]
-  );
   const bis = plusTage(heute, tage - 1);
+  // Abgehakte Zutaten zählen über den Zeitraum, in dem sie abgehakt wurden (E4).
+  const posten = useMemo(
+    () =>
+      berechneListeMitHaken(
+        { plan: zustand.plan, rezeptNach, katalog, vorrat: zustand.vorrat, von: heute, bis },
+        zustand.einkaufAbgehakt,
+        zustand.einkaufHakenBis
+      ),
+    [zustand.plan, zustand.vorrat, zustand.einkaufAbgehakt, zustand.einkaufHakenBis, rezeptNach, katalog, heute, bis]
+  );
   const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis });
-  const posten = mitHaken(berechnet, zustand.einkaufAbgehakt);
   const luecken = nichtBerechenbar({ plan: zustand.plan, rezeptNach, katalog, von: heute, bis });
+  // Für den Abschluss zählen auch Lücken im Zeitraum der Haken: Ihr Haken bleibt, bis der Bedarf klar ist.
+  const ungeklaert = new Set(
+    nichtBerechenbar({
+      plan: zustand.plan,
+      rezeptNach,
+      katalog,
+      von: heute,
+      bis: weitesterHorizont(bis, zustand.einkaufAbgehakt, zustand.einkaufHakenBis),
+    }).map((luecke) => luecke.zutatId)
+  );
   const gruppen = nachAbteilung(posten);
-  // Was auf der Liste offen ist, bleibt offen. Alle anderen Haken werden gebucht (E5).
-  const abschluss = planeAbschluss({ haken: zustand.einkaufAbgehakt, posten, plan: zustand.plan, rezeptNach, katalog });
+  // Was auf der Liste offen oder nicht berechenbar ist, bleibt offen. Alle anderen Haken werden gebucht (E5).
+  const abschluss = planeAbschluss({
+    haken: zustand.einkaufAbgehakt,
+    posten,
+    plan: zustand.plan,
+    rezeptNach,
+    katalog,
+    ungeklaert,
+  });
   const handAbgehakt = zustand.einkaufHand.filter((e) => e.abgehakt).length;
   const inVorrat = abschluss.gekauft.length;
   const erledigt = inVorrat + abschluss.freiGekauft.length + handAbgehakt;
@@ -130,6 +144,7 @@ export default function Einkauf() {
                       aktiv: !p.abgehakt,
                       // Gemerkt wird der ganze Bedarf, auch wenn nur noch die Differenz offen war.
                       menge: menge === null ? null : menge + (p.schonAbgehakt ?? 0),
+                      bis,
                     })
                   }
                 />

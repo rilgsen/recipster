@@ -41,6 +41,11 @@ export const de = {
     leerBeginnen: 'Leer beginnen',
     leerHinweis: '„Leer beginnen“ ersetzt die gespeicherten Daten. Das lässt sich nicht rückgängig machen.',
   },
+  speicherfehler: {
+    titel: 'Nicht gespeichert',
+    text: 'Deine letzten Änderungen sind noch nicht gesichert. Nach einem Neustart wären sie weg.',
+    erneut: 'Erneut speichern',
+  },
   menue: {
     oeffnen: 'Einstellungen öffnen',
   },

@@ -103,3 +103,22 @@ Zur Einordnung: Codex nennt den Kaltstart des Editors, den Altfilter „glutenfr
 
 Weiter offen: Schreibfehler beim Speichern werden still abgefangen (Codex erwähnt es beim Status, ohne eigenen Befund). Der Gerätetest und die acht Bilder bleiben wie oben, die Bilder hat Rasmus bis zur Polish-Phase zurückgestellt.
 
+## Zweite Nachprüfung von Pull Request 14 durch Codex (28.11.2026, spät)
+
+Art der Prüfung: unabhängige Prüfung durch Codex am Stand `c5a8d15`, mit eigenen Gegenproben an gerenderten Bildschirmen. Urteil: nicht mergen (1 Blocker, 5 wichtige Befunde, 4 Hinweise). Die Bewertung stammt von Claude (Eigenprüfung), belegt durch technische Tests: 446 Tests, davon 23 neue in `src/__tests__/pruefung-4.test.tsx`, elf davon an den echten Bildschirmen.
+
+| Befund | Urteil | Was daraus wird |
+| --- | --- | --- |
+| 1 Sichtbarer Einkaufsrest verschwindet nach Wechsel von 14 auf 7 Tage (Blocker) | Übernommen | Der Haken merkt sich, bis zu welchem Tag die Liste beim Abhaken reichte. Für eine abgehakte Zutat zählt der Bedarf bis dorthin, in jeder Ansicht. Der Rest bleibt damit sichtbar und wird nicht gebucht. Ein Termin, der nie Teil des Einkaufs war (abgehakt in der 7-Tage-Ansicht, Termin an Tag 10), hält den Abschluss nicht auf. Beide Abläufe sind getrennte Bildschirmtests bis in den gespeicherten Vorrat. E4 und E5 sind angepasst. Nachteil: Ein in der 14-Tage-Ansicht abgehakter Posten steht auch in der 7-Tage-Ansicht, als abgehakt. |
+| 2 Alarm-ID geht zwischen Planung und nächstem Zeichnen verloren | Übernommen | Der Start wird mit der Kennung der Mitteilung sofort in `src/lib/timer.ts` eingetragen. Der Startknopf und „Fertig gekocht“ lesen diese Liste, nicht nur den gezeichneten Stand. Tests: zweiter Tipp plant nichts, Abschluss mit altem Stand storniert die neue Mitteilung. Das Zeitfenster selbst ist im Test nachgestellt, nicht am Gerät gemessen. |
+| 3 Import: Portionen und Gebinde | Übernommen | Kommazahlen und Spannen gelten als unsicher und lösen den Prüfhinweis aus, „1 Stück (12 Portionen)“ ergibt 12. Eine Füllmenge in der Zeile wird mit der Stückgröße des Katalogs verglichen, automatisch und beim Zuordnen von Hand. „(ca. 400 g)“ an einer 400-g-Dose passt jetzt. Eine eigene Bestätigungsfrage für Spannen gibt es nicht, nur den Hinweis. |
+| 4 Abschluss bucht unberechenbare Zutat nach Katalogupdate | Übernommen | Zutaten mit nicht berechenbarem Bedarf gehen mit ihrer Kennung an den Abschluss, ihr Haken bleibt. Ein Haken ohne Katalogzutat bleibt ebenfalls, statt zu verfallen. Geprüft an der Abschlusslogik mit geändertem Katalog, nicht am Bildschirm. |
+| 5 Schreibfehler unsichtbar | Übernommen | Scheitert das Speichern, steht eine Leiste über der App mit „Erneut speichern“. Bildschirmtest mit einmal abgewiesenem Schreibvorgang. Wie die Leiste auf dem iPhone mit Kopfzeilen und Blättern aussieht, ist nicht am Gerät geprüft. |
+| 6 Hinweise zu Mitteilungen bei geändertem Berechtigungsstand | Übernommen | Jede Änderung der Erlaubnis zeigt erst den passenden Hinweis, der Timer startet beim nächsten Tipp. Laufende Timer zeigen die Warnung auch, wenn die Erlaubnis inzwischen fehlt. Der Kochmodus fragt vor der Erstauswahl nicht nach Mitteilungen. Drei Bildschirmtests. |
+| Hinweis: Importgrenzen und Fehlermeldungen | Übernommen | Gekürzter Titel wird gemeldet, Hinweise bleiben nach einem gescheiterten zweiten Abruf, die Adresse wird samt Port vorab geprüft, bis zu 500 Rezeptknoten werden durchsucht. Die Größe wird beim Lesen begrenzt, wo die Laufzeit die Antwort stückweise liefert. React Native liefert sie nur am Stück, dort greift die Prüfung weiter erst nach dem Lesen. |
+| Hinweis: Namenskollision bei der Migration freier Zeilen | Übernommen | Der gespeicherte Stand trägt eine Fassungsnummer (`datenstand`). Umgewandelt wird nur ein alter Stand, und ein mehrdeutiger Eintrag bleibt offen. |
+| Hinweis: Koch-Direktlink mit fremdem Planeintrag | Übernommen | Der Planeintrag zählt nur, wenn er zum geöffneten Rezept gehört. Bildschirmtest. |
+| Hinweis: Alter Einkaufstest rechnet über 100.000 Tage | Übernommen | Der Test führt den gewählten Zeitraum mit und rechnet wie der Bildschirm. |
+
+Nicht getan: Der wöchentliche Vollscan ist eingerichtet, ein abgeschlossener Lauf liegt erst nach dem Merge auf `main` vor, weil GitHub Zeitpläne nur vom Standardzweig startet.
+

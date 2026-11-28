@@ -32,8 +32,8 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
       abbruch.abort();
       return { fehler: 'zuGross' };
     }
-    const text = await antwort.text();
-    if (text.length > MAX_ZEICHEN) {
+    const text = await leseBegrenzt(antwort, () => abbruch.abort());
+    if (text === null) {
       return { fehler: 'zuGross' };
     }
     html = text;
@@ -50,4 +50,34 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
   } catch {
     return { fehler: 'keineDaten' };
   }
+}
+
+/**
+ * Liest den Text der Antwort und bricht ab, sobald die Grenze überschritten ist. Kann die Laufzeit
+ * die Antwort stückweise liefern, wird nie mehr als die Grenze eingelesen. Wo das nicht geht
+ * (React Native liefert den Text nur am Stück), greift die Prüfung nach dem Lesen.
+ * Liefert null, wenn die Antwort zu groß ist.
+ */
+async function leseBegrenzt(antwort: Response, abbrechen: () => void): Promise<string | null> {
+  const leser = antwort.body?.getReader?.();
+  if (!leser || typeof TextDecoder === 'undefined') {
+    const text = await antwort.text();
+    return text.length > MAX_ZEICHEN ? null : text;
+  }
+  const entschluessler = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await leser.read();
+    if (done) {
+      break;
+    }
+    bytes += value.byteLength;
+    if (bytes > MAX_ZEICHEN) {
+      abbrechen();
+      return null;
+    }
+    text += entschluessler.decode(value, { stream: true });
+  }
+  return text + entschluessler.decode();
 }

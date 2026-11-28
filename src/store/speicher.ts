@@ -27,10 +27,12 @@ export async function ladeZustand(): Promise<Ladeergebnis> {
   }
 }
 
-export async function speichereZustand(zustand: Zustand): Promise<void> {
+/** Liefert false, wenn das Speichern gescheitert ist, zum Beispiel bei vollem Gerät. Der Store zeigt das an. */
+export async function speichereZustand(zustand: Zustand): Promise<boolean> {
   try {
     await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify(zustand));
+    return true;
   } catch {
-    // Speichern kann bei vollem Gerät scheitern. Die App läuft dann mit dem Stand im Arbeitsspeicher weiter.
+    return false;
   }
 }

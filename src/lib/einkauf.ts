@@ -81,11 +81,6 @@ export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
     }
   }
 
-  const rang = (abteilung: string) => {
-    const index = (ABTEILUNGEN as readonly string[]).indexOf(abteilung);
-    return index === -1 ? ABTEILUNGEN.length : index;
-  };
-
   return [...summe.values()]
     .filter((posten) => anfrage.mitVorhandenen || !istVorhanden(posten.zutat, vorrat))
     .map((posten) => ({
@@ -97,10 +92,62 @@ export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
             ? Math.ceil(posten.menge - 1e-9)
             : posten.menge,
     }))
-    .sort(
-      (a, b) =>
-        rang(a.zutat.abteilung) - rang(b.zutat.abteilung) || a.zutat.name.localeCompare(b.zutat.name, 'de')
-    );
+    .sort(nachAbteilungUndName);
+}
+
+function rang(abteilung: string): number {
+  const index = (ABTEILUNGEN as readonly string[]).indexOf(abteilung);
+  return index === -1 ? ABTEILUNGEN.length : index;
+}
+
+function nachAbteilungUndName(a: Posten, b: Posten): number {
+  return rang(a.zutat.abteilung) - rang(b.zutat.abteilung) || a.zutat.name.localeCompare(b.zutat.name, 'de');
+}
+
+/** Bis zu welchem Tag die Liste reichte, als die Zutat abgehakt wurde. */
+export type Hakenhorizont = Readonly<Record<string, Tag>>;
+
+/** Der späteste Tag, bis zu dem ein Haken reicht, mindestens `bis`. */
+export function weitesterHorizont(bis: Tag, haken: Haken, horizont: Hakenhorizont): Tag {
+  let weit = bis;
+  for (const schluessel of Object.keys(haken)) {
+    const tag = horizont[schluessel];
+    if (tag && tageZwischen(weit, tag) > 0) {
+      weit = tag;
+    }
+  }
+  return weit;
+}
+
+/**
+ * Die Einkaufsliste des gewählten Zeitraums. Für abgehakte Zutaten zählt der Zeitraum, in dem sie
+ * abgehakt wurden, wenn er weiter reicht (Regel E4): Wer in der 14-Tage-Ansicht drei von vier Eiern
+ * abgehakt hat, sieht das vierte Ei auch in der 7-Tage-Ansicht als offen. So kann ein Wechsel des
+ * Zeitraums keinen offenen Rest verstecken. Termine jenseits dieses Zeitraums zählen nicht.
+ */
+export function berechneListeMitHaken(
+  anfrage: Einkaufsanfrage,
+  haken: Haken,
+  horizont: Hakenhorizont
+): Listenposten[] {
+  const liste = new Map(berechneEinkaufsliste(anfrage).map((p) => [p.zutat.id, p]));
+  const weiter = new Map<Tag, string[]>();
+  for (const schluessel of Object.keys(haken)) {
+    const tag = horizont[schluessel];
+    if (tag && tageZwischen(anfrage.bis, tag) > 0) {
+      weiter.set(tag, [...(weiter.get(tag) ?? []), schluessel]);
+    }
+  }
+  for (const [tag, schluessel] of weiter) {
+    const weit = new Map(berechneEinkaufsliste({ ...anfrage, bis: tag }).map((p) => [p.zutat.id, p]));
+    for (const id of schluessel) {
+      const posten = weit.get(id);
+      if (posten) {
+        liste.set(id, posten);
+      }
+    }
+  }
+  return mitHaken([...liste.values()].sort(nachAbteilungUndName), haken);
 }
 
 function sichereBasismenge(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
@@ -113,7 +160,9 @@ function sichereBasismenge(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
 
 export type Luecke = {
   schluessel: string;
-  /** Kennung der Zutat, wie sie im Rezept steht. */
+  /** Kennung der Zutat im Katalog, wie sie im Rezept steht. */
+  zutatId: string;
+  /** Name der Zutat, oder ihre Kennung, wenn es sie im Katalog nicht mehr gibt. */
   kennung: string;
   rezept: string;
 };
@@ -140,7 +189,7 @@ export function nichtBerechenbar(anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezept
       const zutat = anfrage.katalog.get(zeile.zutat_id);
       if (!zutat || sichereBasismenge(zutat, zeile, 1) === 'unberechenbar') {
         const schluessel = `${rezept.id}:${zeile.zutat_id}`;
-        liste.set(schluessel, { schluessel, kennung: zutat?.name ?? zeile.zutat_id, rezept: rezept.titel });
+        liste.set(schluessel, { schluessel, zutatId: zeile.zutat_id, kennung: zutat?.name ?? zeile.zutat_id, rezept: rezept.titel });
       }
     }
   }
@@ -155,6 +204,9 @@ export type FreierPosten = {
   text: string;
   rezept: string;
 };
+
+/** So beginnt der Schlüssel eines Hakens an einer freien Zeile. */
+export const FREI_VORSATZ = 'frei:';
 
 /** Kennung einer freien Zutatenzeile innerhalb ihres Rezepts. */
 export function freieZeile(index: number, text: string): string {
@@ -183,7 +235,7 @@ export function freiePosten(
     (rezept?.freie_zutaten ?? []).forEach((text, index) => {
       const zeile = freieZeile(index, text);
       if (!eintrag.freiErledigt?.includes(zeile)) {
-        liste.push({ schluessel: `frei:${eintrag.id}:${zeile}`, planId: eintrag.id, zeile, text, rezept: rezept!.titel });
+        liste.push({ schluessel: `${FREI_VORSATZ}${eintrag.id}:${zeile}`, planId: eintrag.id, zeile, text, rezept: rezept!.titel });
       }
     });
   }
@@ -229,16 +281,18 @@ export type Abschluss = {
 
 /**
  * Leitet den Abschluss des Einkaufs ab (Regeln E4 und E5). Maßgeblich ist die Liste, die der
- * Nutzer gerade sieht, zusammen mit den gespeicherten Haken:
+ * Nutzer gerade sieht (siehe berechneListeMitHaken), zusammen mit den gespeicherten Haken:
  * - Ein Posten, der auf der Liste offen ist, wird nie gebucht. Hat er einen Haken (Teilkauf,
  *   oder „nach Geschmack“ abgehakt und später kam eine Menge dazu), bleibt der Haken stehen.
- * - Jeder andere Haken an einer Katalogzutat wird in den Vorrat gebucht, auch wenn der Posten
- *   im gewählten Zeitraum nicht auf der Liste steht. Abgehakt heißt gekauft.
+ * - Ein Haken an einer Zutat, deren Bedarf sich gerade nicht berechnen lässt (`ungeklaert`),
+ *   bleibt stehen und wird nicht gebucht. Dasselbe gilt für einen Haken, dessen Zutat es im
+ *   Katalog nicht mehr gibt. Niemand weiß dann, ob die abgehakte Menge reicht.
+ * - Jeder andere Haken an einer Katalogzutat wird in den Vorrat gebucht. Abgehakt heißt gekauft.
  * - Haken an freien Zeilen gelten für ihren Planeintrag, auch außerhalb des Zeitraums.
- * - Haken ohne Zutat oder ohne Planeintrag verfallen.
+ *   Gibt es Planeintrag oder Zeile nicht mehr, verfällt der Haken.
  *
- * `posten` ist die Liste des gewählten Zeitraums mit Haken. Bedarf, der erst nach dem Zeitraum
- * anfällt, hält den Abschluss nicht auf.
+ * Bedarf, der erst nach dem Zeitraum der Liste und nach dem Zeitraum der Haken anfällt, hält den
+ * Abschluss nicht auf.
  */
 export function planeAbschluss(anfrage: {
   haken: Haken;
@@ -246,17 +300,19 @@ export function planeAbschluss(anfrage: {
   plan: readonly Planeintrag[];
   rezeptNach: ReadonlyMap<string, Rezept>;
   katalog: ReadonlyMap<string, Zutat>;
+  /** Kennungen der Zutaten, deren Bedarf sich nicht berechnen lässt (aus nichtBerechenbar). */
+  ungeklaert?: ReadonlySet<string>;
 }): Abschluss {
   const { haken, posten, katalog } = anfrage;
   const offen = new Set(posten.filter((p) => !p.abgehakt).map((p) => p.zutat.id));
   const gekauft: Abschluss['gekauft'] = [];
   const behalten: string[] = [];
   for (const schluessel of Object.keys(haken)) {
-    const zutat = katalog.get(schluessel);
-    if (!zutat) {
+    if (schluessel.startsWith(FREI_VORSATZ)) {
       continue;
     }
-    if (offen.has(schluessel)) {
+    const zutat = katalog.get(schluessel);
+    if (!zutat || offen.has(schluessel) || anfrage.ungeklaert?.has(schluessel)) {
       behalten.push(schluessel);
     } else {
       gekauft.push({ zutatId: zutat.id, name: zutat.name });

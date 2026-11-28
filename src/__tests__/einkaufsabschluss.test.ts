@@ -1,4 +1,4 @@
-import { berechneEinkaufsliste, freiePosten, mitHaken, planeAbschluss } from '@/lib/einkauf';
+import { berechneListeMitHaken, freiePosten, planeAbschluss } from '@/lib/einkauf';
 import { plusTage } from '@/lib/datum';
 import { alsKarte, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import { reduziere, STARTZUSTAND, type Planeintrag, type Zustand } from '@/lib/zustand';
@@ -36,22 +36,18 @@ function eintrag(id: string, rezeptId: string, tage = 0, portionen = 2): Planein
 }
 
 function liste(z: Zustand, tage: number) {
-  const berechnet = berechneEinkaufsliste({
-    plan: z.plan,
-    rezeptNach,
-    katalog,
-    vorrat: z.vorrat,
-    von: HEUTE,
-    bis: plusTage(HEUTE, tage - 1),
-  });
-  return mitHaken(berechnet, z.einkaufAbgehakt);
+  return berechneListeMitHaken(
+    { plan: z.plan, rezeptNach, katalog, vorrat: z.vorrat, von: HEUTE, bis: plusTage(HEUTE, tage - 1) },
+    z.einkaufAbgehakt,
+    z.einkaufHakenBis
+  );
 }
 
-/** Wie der Knopf „Einkauf abschließen“ im Bildschirm. */
-function schliesseAb(z: Zustand): Zustand {
+/** Wie der Knopf „Einkauf abschließen“ im Bildschirm, im gewählten Zeitraum von 7 oder 14 Tagen. */
+function schliesseAb(z: Zustand, tage = 7): Zustand {
   const abschluss = planeAbschluss({
     haken: z.einkaufAbgehakt,
-    posten: liste(z, 100000),
+    posten: liste(z, tage),
     plan: z.plan,
     rezeptNach,
     katalog,
@@ -69,6 +65,7 @@ function hake(z: Zustand, zutatId: string, tage = 7): Zustand {
     zutatId,
     aktiv: true,
     menge: posten.menge === null ? null : posten.menge + (posten.schonAbgehakt ?? 0),
+    bis: plusTage(HEUTE, tage - 1),
   });
 }
 
@@ -99,7 +96,8 @@ describe('Einkauf abschließen (E4, E5)', () => {
     // Milch wird in der Ansicht für 14 Tage abgehakt, abgeschlossen wird in der Ansicht für 7 Tage.
     z = hake(z, 'milch', 14);
     z = hake(z, 'ei', 7);
-    expect(liste(z, 7).map((p) => p.zutat.id)).toEqual(['ei']);
+    // Die Milch wurde in der 14-Tage-Ansicht abgehakt. Sie steht deshalb auch in der 7-Tage-Ansicht, als abgehakt.
+    expect(liste(z, 7).map((p) => `${p.zutat.id}:${p.abgehakt}`).sort()).toEqual(['ei:true', 'milch:true']);
 
     z = schliesseAb(z);
     expect(z.vorrat.milch).toEqual({ vorhanden: true, gekauftAm: HEUTE });
@@ -116,11 +114,11 @@ describe('Einkauf abschließen (E4, E5)', () => {
     expect(liste(z, 7).map((p) => p.zutat.id)).toEqual(['milch']);
   });
 
-  it('verwirft Haken ohne Zutat im Katalog', () => {
+  it('behält einen Haken, dessen Zutat es im Katalog gerade nicht gibt, und bucht ihn nicht', () => {
     let z = reduziere(STARTZUSTAND, { typ: 'einkaufHaken', zutatId: 'gibt-es-nicht', aktiv: true, menge: 1 });
     z = schliesseAb(z);
     expect(z.vorrat).toEqual({});
-    expect(z.einkaufAbgehakt).toEqual({});
+    expect(z.einkaufAbgehakt).toEqual({ 'gibt-es-nicht': 1 });
   });
 
   it('hält zwei gleichlautende freie Zeilen getrennt', () => {

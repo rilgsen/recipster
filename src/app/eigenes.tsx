@@ -115,7 +115,7 @@ export default function Eigenes() {
   const holen = async () => {
     setLaedt(true);
     setFehler(null);
-    setMeldung('');
+    // Die Hinweise zum schon eingelesenen Entwurf bleiben stehen, bis ein neuer Abruf gelingt.
     let ergebnis: Awaited<ReturnType<typeof importiere>>;
     try {
       ergebnis = await importiere(link);

@@ -20,7 +20,16 @@ import {
   zutatName,
 } from '@/lib/mengen';
 import { holeErlaubnis, planeMitteilung, storniereMitteilung, type Erlaubnis } from '@/lib/mitteilungen';
-import { einmalGleichzeitig, endzeit, formatiereRest, restSekunden, startmarke } from '@/lib/timer';
+import {
+  einmalGleichzeitig,
+  endzeit,
+  formatiereRest,
+  istGestartet,
+  merkeStart,
+  restSekunden,
+  startmarke,
+  vergissStart,
+} from '@/lib/timer';
 import { neueId, type Kochtimer, type Planeintrag } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
@@ -44,7 +53,8 @@ export default function Kochen() {
   const [abschluss, setAbschluss] = useState<Planeintrag | null>(null);
 
   const rezept = rezeptNach.get(id);
-  const planeintrag = plan ? zustand.plan.find((e) => e.id === plan) : undefined;
+  // Ein Planeintrag zählt nur, wenn er zu diesem Rezept gehört. Sonst würde ein falscher Link ein anderes Gericht abschließen.
+  const planeintrag = plan ? zustand.plan.find((e) => e.id === plan && e.rezeptId === id) : undefined;
   const personen = begrenzePersonen(
     planeintrag?.portionen ?? (personenText ? Number(personenText) : zustand.einstellungen.personen)
   );
@@ -52,7 +62,12 @@ export default function Kochen() {
   // Der Takt läuft immer, damit ein frisch gestarteter Timer nicht mit einer alten Zeit rechnet.
   const jetzt = useJetzt(true);
 
+  const startGesehen = zustand.gesehen.start;
   useEffect(() => {
+    if (!startGesehen) {
+      // Vor der Erstauswahl fragt die App nicht nach Mitteilungen.
+      return;
+    }
     let aktiv = true;
     const pruefe = () =>
       holeErlaubnis().then((antwort) => {
@@ -71,7 +86,7 @@ export default function Kochen() {
       aktiv = false;
       abo.remove();
     };
-  }, []);
+  }, [startGesehen]);
 
   if (!rezept || rezept.schritte.length === 0) {
     return (
@@ -95,15 +110,20 @@ export default function Kochen() {
   const starteTimer = (sekunden: number) => {
     const schrittIndex = index;
     const vorher = erlaubnis;
-    const hinweisGezeigt = vorher === 'ja' && !zustand.gesehen.stummHinweis;
+    if (istGestartet(rezept.id, schrittIndex)) {
+      // Der Timer ist gerade gestartet, der Bildschirm zeigt ihn nur noch nicht.
+      return;
+    }
     // Ein zweiter Tipp, während die Mitteilung noch geplant wird, tut nichts.
     einmalGleichzeitig(`${rezept.id}:${schrittIndex}`, async () => {
       const marke = startmarke(rezept.id);
-      // Vor jedem Start neu fragen: Die Erlaubnis kann inzwischen entzogen sein.
+      // Vor jedem Start neu fragen: Die Erlaubnis kann sich inzwischen geändert haben.
       const stand = await holeErlaubnis();
       setErlaubnis(stand);
-      if (stand !== 'ja' && vorher === 'ja') {
-        // Neu entdeckte Ablehnung: erst den Hinweis zeigen. Der Timer startet beim nächsten Tipp ohne Mitteilung.
+      const stummHinweisFaellig = stand === 'ja' && !zustand.gesehen.stummHinweis;
+      if (stand !== vorher && (stand !== 'ja' || stummHinweisFaellig)) {
+        // Der Hinweis zum neuen Stand stand noch nicht auf dem Bildschirm: erst zeigen.
+        // Der Timer startet beim nächsten Tipp.
         return;
       }
       const endeMs = endeAbJetzt(sekunden);
@@ -116,19 +136,25 @@ export default function Kochen() {
         storniereMitteilung(mitteilungId);
         return;
       }
+      // Sofort eintragen, noch bevor der Bildschirm neu zeichnet: gegen einen zweiten Start und für den Abschluss.
+      merkeStart(rezept.id, schrittIndex, mitteilungId);
       aktion({
         typ: 'timerStart',
         timer: { rezeptId: rezept.id, schritt: schrittIndex, endeMs, dauer: sekunden, ...(mitteilungId ? { mitteilungId } : {}) },
       });
       // Der Hinweis gilt erst als gesehen, wenn er wirklich auf dem Bildschirm stand.
-      if (hinweisGezeigt) {
+      if (stummHinweisFaellig) {
         aktion({ typ: 'stummHinweisGesehen' });
       }
     });
   };
 
   const stoppeTimer = (timer: Kochtimer) => {
+    const gemerkt = vergissStart(timer.rezeptId, timer.schritt);
     storniereMitteilung(timer.mitteilungId);
+    if (gemerkt !== timer.mitteilungId) {
+      storniereMitteilung(gemerkt);
+    }
     aktion({ typ: 'timerStopp', rezeptId: timer.rezeptId, schritt: timer.schritt });
   };
 
@@ -175,7 +201,9 @@ export default function Kochen() {
                       )
                     : de.kochen.timerFertig}
                 </Text>
-                {timerHier.mitteilungId ? null : <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>}
+                {timerHier.mitteilungId && erlaubnis !== 'nein' ? null : (
+                  <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>
+                )}
                 <Knopf titel={de.kochen.timerStopp} art="neben" onPress={() => stoppeTimer(timerHier)} />
               </>
             ) : (
@@ -213,7 +241,9 @@ export default function Kochen() {
                         ? de.kochen.timerSchritt(timer.schritt + 1, formatiereRest(rest))
                         : de.kochen.timerSchrittFertig(timer.schritt + 1)}
                     </Text>
-                    {timer.mitteilungId ? null : <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>}
+                    {timer.mitteilungId && erlaubnis !== 'nein' ? null : (
+                      <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>
+                    )}
                   </View>
                   <Knopf titel={de.kochen.timerStopp} art="neben" onPress={() => stoppeTimer(timer)} />
                 </View>
