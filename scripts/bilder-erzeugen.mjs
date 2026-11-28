@@ -9,6 +9,7 @@
 //
 // Vorhandene Bilder werden übersprungen. Jedes Bild kostet Geld (kein kostenloses Kontingent).
 // Anfrage nach https://ai.google.dev/gemini-api/docs/image-generation (Stand 28.11.2026).
+import { Buffer } from 'node:buffer';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const ADRESSE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
