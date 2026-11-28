@@ -1,5 +1,5 @@
 import type { Tag } from './datum';
-import { begrenzePersonen } from './mengen';
+import { begrenzePersonen, begrenzeRezeptportionen } from './mengen';
 import { REZEPTEINHEITEN, type Rezeptzutat } from './katalog';
 import { MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
 
@@ -40,6 +40,8 @@ export type Kochtimer = {
   endeMs: number;
   /** Kennung der geplanten Mitteilung, falls eine geplant wurde. */
   mitteilungId?: string;
+  /** Dauer in Sekunden, mit der der Timer gestartet wurde. Die Anzeige zeigt nie mehr als das. */
+  dauer?: number;
 };
 
 export type Handeintrag = {
@@ -292,7 +294,12 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         return zustand;
       }
       const ohne = zustand.eigeneRezepte.filter((r) => r.id !== rezept.id);
-      return { ...zustand, eigeneRezepte: [...ohne, rezept] };
+      // Timer hängen an der Stelle des Schritts. Nach einer Änderung passen sie nicht mehr sicher.
+      return {
+        ...zustand,
+        eigeneRezepte: [...ohne, rezept],
+        timer: zustand.timer.filter((t) => t.rezeptId !== rezept.id),
+      };
     }
     case 'eigenesRezeptLoeschen': {
       const rezeptstatus = { ...zustand.rezeptstatus };
@@ -301,6 +308,7 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         ...zustand,
         rezeptstatus,
         eigeneRezepte: zustand.eigeneRezepte.filter((r) => r.id !== aktion.id),
+        timer: zustand.timer.filter((t) => t.rezeptId !== aktion.id),
       };
     }
     case 'kochwelt':
@@ -371,6 +379,7 @@ export function ausGespeichertem(roh: unknown): Zustand {
             schritt: t.schritt,
             endeMs: t.endeMs,
             ...(typeof t.mitteilungId === 'string' ? { mitteilungId: t.mitteilungId } : {}),
+            ...(typeof t.dauer === 'number' && t.dauer > 0 ? { dauer: t.dauer } : {}),
           }))
       : [],
     eigeneRezepte: Array.isArray(daten.eigeneRezepte)
@@ -450,11 +459,14 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
             typeof z.zutat_id === 'string' &&
             typeof z.menge === 'number' &&
             Number.isFinite(z.menge) &&
-            z.menge > 0 &&
             REZEPTEINHEITEN.includes(z.einheit) &&
-            z.einheit !== 'nach Geschmack'
+            (z.einheit === 'nach Geschmack' || z.menge > 0)
         )
-        .map((z) => ({ zutat_id: z.zutat_id, menge: z.menge, einheit: z.einheit }))
+        .map((z) => ({
+          zutat_id: z.zutat_id,
+          menge: z.einheit === 'nach Geschmack' ? 0 : z.menge,
+          einheit: z.einheit,
+        }))
     : [];
   const frei = texte(r.freie_zutaten);
   const schritte = Array.isArray(r.schritte)
@@ -479,7 +491,7 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
     tags: [],
     mahlzeit: r.mahlzeit && MAHLZEITEN.includes(r.mahlzeit) ? r.mahlzeit : 'Abendessen',
     minuten: typeof r.minuten === 'number' && r.minuten > 0 ? Math.round(r.minuten) : 0,
-    portionen: begrenzePersonen(typeof r.portionen === 'number' ? r.portionen : 2),
+    portionen: begrenzeRezeptportionen(typeof r.portionen === 'number' ? r.portionen : 2),
     zutaten,
     schritte,
     quelle: link ? 'import' : 'eigen',

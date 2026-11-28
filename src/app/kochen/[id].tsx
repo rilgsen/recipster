@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Karte, Knopf } from '@/components/bausteine';
 import { Gekochtblatt } from '@/components/gekochtblatt';
@@ -13,7 +13,7 @@ import { useJetzt } from '@/hooks/use-jetzt';
 import { de } from '@/i18n/de';
 import { begrenzePersonen, formatiereMenge, mengeImRezept, portionsfaktor, zutatName } from '@/lib/mengen';
 import { holeErlaubnis, planeMitteilung, storniereMitteilung, type Erlaubnis } from '@/lib/mitteilungen';
-import { endzeit, formatiereRest, restSekunden } from '@/lib/timer';
+import { einmalGleichzeitig, endzeit, formatiereRest, restSekunden } from '@/lib/timer';
 import { neueId, type Planeintrag } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
@@ -47,13 +47,22 @@ export default function Kochen() {
 
   useEffect(() => {
     let aktiv = true;
-    holeErlaubnis().then((antwort) => {
-      if (aktiv) {
-        setErlaubnis(antwort);
+    const pruefe = () =>
+      holeErlaubnis().then((antwort) => {
+        if (aktiv) {
+          setErlaubnis(antwort);
+        }
+      });
+    pruefe();
+    // Die Erlaubnis kann sich in den iOS-Einstellungen ändern, während die App im Hintergrund ist.
+    const abo = AppState.addEventListener('change', (status) => {
+      if (status === 'active') {
+        pruefe();
       }
     });
     return () => {
       aktiv = false;
+      abo.remove();
     };
   }, []);
 
@@ -75,17 +84,28 @@ export default function Kochen() {
   const timerHier = meineTimer.find((t) => t.schritt === index);
   const andereTimer = meineTimer.filter((t) => t.schritt !== index).sort((a, b) => a.endeMs - b.endeMs);
 
-  const starteTimer = async (sekunden: number) => {
-    const endeMs = endeAbJetzt(sekunden);
-    const mitteilungId =
-      erlaubnis === 'ja'
-        ? await planeMitteilung(de.kochen.mitteilungTitel(rezept.titel), de.kochen.mitteilungText(index + 1), endeMs)
-        : undefined;
-    aktion({
-      typ: 'timerStart',
-      timer: { rezeptId: rezept.id, schritt: index, endeMs, ...(mitteilungId ? { mitteilungId } : {}) },
+  const starteTimer = (sekunden: number) => {
+    const schrittIndex = index;
+    const hinweisGezeigt = erlaubnis === 'ja' && !zustand.gesehen.stummHinweis;
+    // Ein zweiter Tipp, während die Mitteilung noch geplant wird, tut nichts.
+    einmalGleichzeitig(`${rezept.id}:${schrittIndex}`, async () => {
+      // Vor jedem Start neu fragen: Die Erlaubnis kann inzwischen entzogen sein.
+      const stand = await holeErlaubnis();
+      setErlaubnis(stand);
+      const endeMs = endeAbJetzt(sekunden);
+      const mitteilungId =
+        stand === 'ja'
+          ? await planeMitteilung(de.kochen.mitteilungTitel(rezept.titel), de.kochen.mitteilungText(schrittIndex + 1), endeMs)
+          : undefined;
+      aktion({
+        typ: 'timerStart',
+        timer: { rezeptId: rezept.id, schritt: schrittIndex, endeMs, dauer: sekunden, ...(mitteilungId ? { mitteilungId } : {}) },
+      });
+      // Der Hinweis gilt erst als gesehen, wenn er wirklich auf dem Bildschirm stand.
+      if (hinweisGezeigt) {
+        aktion({ typ: 'stummHinweisGesehen' });
+      }
     });
-    aktion({ typ: 'stummHinweisGesehen' });
   };
 
   const stoppeTimer = (schrittIndex: number) => {
@@ -94,10 +114,8 @@ export default function Kochen() {
     aktion({ typ: 'timerStopp', rezeptId: rezept.id, schritt: schrittIndex });
   };
 
+  // Die Timer laufen weiter, bis „Fertig gekocht“ bestätigt ist. Wer das Blatt schließt, kocht weiter.
   const fertig = () => {
-    for (const timer of meineTimer) {
-      stoppeTimer(timer.schritt);
-    }
     setAbschluss(
       planeintrag ?? {
         id: neueId(),
@@ -108,6 +126,13 @@ export default function Kochen() {
         gekocht: false,
       }
     );
+  };
+
+  const bestaetigt = () => {
+    for (const timer of meineTimer) {
+      stoppeTimer(timer.schritt);
+    }
+    router.back();
   };
 
   return (
@@ -134,9 +159,12 @@ export default function Kochen() {
               <>
                 <Text style={[styles.uhr, { color: farben.primaer }]} accessibilityLiveRegion="polite">
                   {restSekunden(timerHier.endeMs, jetzt) > 0
-                    ? formatiereRest(Math.min(schritt.timer_sekunden, restSekunden(timerHier.endeMs, jetzt)))
+                    ? formatiereRest(
+                        Math.min(timerHier.dauer ?? Number.POSITIVE_INFINITY, restSekunden(timerHier.endeMs, jetzt))
+                      )
                     : de.kochen.timerFertig}
                 </Text>
+                {timerHier.mitteilungId ? null : <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>}
                 <Knopf titel={de.kochen.timerStopp} art="neben" onPress={() => stoppeTimer(index)} />
               </>
             ) : (
@@ -198,7 +226,11 @@ export default function Kochen() {
             {rezept.zutaten.map((zeile, i) => {
               const zutat = katalog.get(zeile.zutat_id);
               if (!zutat) {
-                return null;
+                return (
+                  <Text key={`${zeile.zutat_id}-${i}`} style={styles.hinweis}>
+                    {de.rezept.zutatFehlt(zeile.zutat_id)}
+                  </Text>
+                );
               }
               const menge = mengeImRezept(zutat, zeile, faktor);
               return (
@@ -210,8 +242,8 @@ export default function Kochen() {
                 </Text>
               );
             })}
-            {(rezept.freie_zutaten ?? []).map((text) => (
-              <Text key={text} style={styles.text}>
+            {(rezept.freie_zutaten ?? []).map((text, i) => (
+              <Text key={`${i}-${text}`} style={styles.text}>
                 {text}
               </Text>
             ))}
@@ -242,7 +274,7 @@ export default function Kochen() {
         eintrag={abschluss}
         neu={!planeintrag}
         onSchliessen={() => setAbschluss(null)}
-        onFertig={() => router.back()}
+        onFertig={bestaetigt}
       />
     </View>
   );

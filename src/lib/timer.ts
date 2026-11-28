@@ -27,3 +27,23 @@ export function formatiereRest(sekunden: number): string {
 export function naechsterTimer<T extends { endeMs: number }>(timer: readonly T[]): T | undefined {
   return [...timer].sort((a, b) => a.endeMs - b.endeMs)[0];
 }
+
+const laufend = new Set<string>();
+
+/**
+ * Führt eine Aufgabe je Schlüssel nur einmal gleichzeitig aus. Ein zweiter Aufruf, während der
+ * erste noch läuft, tut nichts und liefert false. So plant ein doppelter Tipp auf „Timer starten“
+ * keine zweite Mitteilung, die sich nicht mehr stornieren ließe.
+ */
+export async function einmalGleichzeitig(schluessel: string, aufgabe: () => Promise<void>): Promise<boolean> {
+  if (laufend.has(schluessel)) {
+    return false;
+  }
+  laufend.add(schluessel);
+  try {
+    await aufgabe();
+    return true;
+  } finally {
+    laufend.delete(schluessel);
+  }
+}

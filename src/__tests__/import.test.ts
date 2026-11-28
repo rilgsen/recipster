@@ -90,7 +90,9 @@ describe('Dem Katalog zuordnen (I2, I3)', () => {
   it('schlägt nur eindeutige Treffer vor', () => {
     expect(ordneZu('Lachsfilet', katalog)?.id).toBe('lachsfilet');
     expect(ordneZu('Eier', katalog)?.id).toBe('ei');
-    expect(ordneZu('frischer Brokkoli', katalog)?.id).toBe('brokkoli');
+    // Nur der ganze Name zählt. Ein Zusatz kann eine andere Ware meinen.
+    expect(ordneZu('frischer Brokkoli', katalog)).toBeNull();
+    expect(ordneZu('Brokkoli', katalog)?.id).toBe('brokkoli');
     // Zwei Sorten Kartoffeln im Katalog: kein Vorschlag, der Nutzer wählt.
     expect(ordneZu('Kartoffeln', katalog)).toBeNull();
     expect(ordneZu('Einhornstaub', katalog)).toBeNull();

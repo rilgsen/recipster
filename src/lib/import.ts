@@ -1,5 +1,5 @@
 import { inBasiseinheit, type Rezepteinheit, type Zutat } from './katalog';
-import { begrenzePersonen } from './mengen';
+import { begrenzeRezeptportionen, MAX_REZEPTPORTIONEN } from './mengen';
 
 /**
  * Link-Import (Spec Abschnitt 3, Regeln I1 bis I4). Alles hier ist reine Logik ohne Netz:
@@ -12,9 +12,11 @@ export type Rohrezept = {
   minuten: number;
   zutaten: string[];
   schritte: string[];
+  /** Die Seite nennt keine Portionszahl oder eine, die die App nicht abbilden kann. */
+  portionenUnsicher?: boolean;
 };
 
-export type Importfehler = 'adresse' | 'netz' | 'keineDaten';
+export type Importfehler = 'adresse' | 'netz' | 'seite' | 'zuGross' | 'keineDaten';
 
 /** Prüft die Adresse. Erlaubt sind nur http und https. */
 export function pruefeAdresse(eingabe: string): string | null {
@@ -25,9 +27,11 @@ export function pruefeAdresse(eingabe: string): string | null {
   return text;
 }
 
-/** Sucht in einer Seite nach schema.org/Recipe in JSON-LD. */
-export function findeRezeptdaten(html: string): Record<string, unknown> | null {
-  const muster = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+/** Alle Knoten vom Typ schema.org/Recipe aus den JSON-LD-Blöcken einer Seite, in der Reihenfolge der Seite. */
+export function findeRezeptknoten(html: string): Record<string, unknown>[] {
+  // Auch type="application/ld+json; charset=utf-8" und Schreibweisen ohne Anführungszeichen.
+  const muster = /<script\b[^>]*type\s*=\s*["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+  const knoten: Record<string, unknown>[] = [];
   let treffer: RegExpExecArray | null;
   while ((treffer = muster.exec(html)) !== null) {
     let daten: unknown;
@@ -36,7 +40,23 @@ export function findeRezeptdaten(html: string): Record<string, unknown> | null {
     } catch {
       continue;
     }
-    const rezept = sucheRezept(daten, 0);
+    sammleRezepte(daten, 0, knoten);
+  }
+  return knoten;
+}
+
+/** Der erste Rezeptknoten der Seite, ob brauchbar oder nicht. */
+export function findeRezeptdaten(html: string): Record<string, unknown> | null {
+  return findeRezeptknoten(html)[0] ?? null;
+}
+
+/**
+ * Liest das erste brauchbare Rezept einer Seite. Ein unvollständiger erster Knoten
+ * verdeckt spätere brauchbare Rezeptdaten nicht.
+ */
+export function leseSeite(html: string): Rohrezept | null {
+  for (const knoten of findeRezeptknoten(html)) {
+    const rezept = leseRezept(knoten);
     if (rezept) {
       return rezept;
     }
@@ -44,26 +64,28 @@ export function findeRezeptdaten(html: string): Record<string, unknown> | null {
   return null;
 }
 
-function sucheRezept(knoten: unknown, tiefe: number): Record<string, unknown> | null {
-  if (!knoten || typeof knoten !== 'object' || tiefe > 6) {
-    return null;
+function istRezepttyp(typ: unknown): boolean {
+  return typeof typ === 'string' && /^(?:https?:\/\/schema\.org\/)?Recipe$/i.test(typ.trim());
+}
+
+function sammleRezepte(knoten: unknown, tiefe: number, liste: Record<string, unknown>[]): void {
+  if (!knoten || typeof knoten !== 'object' || tiefe > 6 || liste.length >= 10) {
+    return;
   }
   if (Array.isArray(knoten)) {
     for (const teil of knoten) {
-      const fund = sucheRezept(teil, tiefe + 1);
-      if (fund) {
-        return fund;
-      }
+      sammleRezepte(teil, tiefe + 1, liste);
     }
-    return null;
+    return;
   }
   const objekt = knoten as Record<string, unknown>;
   const typ = objekt['@type'];
   const typen = Array.isArray(typ) ? typ : [typ];
-  if (typen.includes('Recipe')) {
-    return objekt;
+  if (typen.some(istRezepttyp)) {
+    liste.push(objekt);
+    return;
   }
-  return sucheRezept(objekt['@graph'], tiefe + 1);
+  sammleRezepte(objekt['@graph'], tiefe + 1, liste);
 }
 
 const ZEICHEN: Record<string, string> = {
@@ -95,8 +117,13 @@ export function reinerText(wert: unknown): string {
       if (kuerzel in ZEICHEN) {
         return ZEICHEN[kuerzel];
       }
+      // Dezimal (&#252;) und hexadezimal (&#xFC;). Ungültige Zeichennummern werden zu einem Leerzeichen.
       const zahl = /^&#(\d+);$/.exec(kuerzel);
-      return zahl ? String.fromCodePoint(Number(zahl[1])) : ' ';
+      const hex = /^&#x([0-9a-f]+);$/i.exec(kuerzel);
+      const nummer = zahl ? Number(zahl[1]) : hex ? Number.parseInt(hex[1], 16) : Number.NaN;
+      const gueltig =
+        Number.isInteger(nummer) && nummer >= 32 && nummer <= 0x10ffff && !(nummer >= 0xd800 && nummer <= 0xdfff);
+      return gueltig ? String.fromCodePoint(nummer) : ' ';
     })
     .replace(/\s+/g, ' ')
     .trim();
@@ -158,14 +185,18 @@ export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
   }
   const menge = Array.isArray(daten.recipeYield) ? daten.recipeYield[0] : daten.recipeYield;
   const zahl = /\d+/.exec(String(menge ?? ''));
+  const genannt = zahl ? Number(zahl[0]) : 0;
+  // Die Portionsbasis der Seite bleibt erhalten. Sonst stimmen die Mengen je Portion nicht mehr.
+  const unsicher = genannt < 1 || genannt > MAX_REZEPTPORTIONEN;
   const minuten =
     minutenAusDauer(daten.totalTime) || minutenAusDauer(daten.cookTime) + minutenAusDauer(daten.prepTime);
   return {
     titel,
-    portionen: begrenzePersonen(zahl ? Number(zahl[0]) : 2),
+    portionen: begrenzeRezeptportionen(genannt >= 1 ? genannt : 2),
     minuten: Math.min(minuten, 24 * 60),
     zutaten,
     schritte,
+    ...(unsicher ? { portionenUnsicher: true } : {}),
   };
 }
 
@@ -175,11 +206,15 @@ export type ZerlegteZeile = {
   menge?: number;
   einheit?: Rezepteinheit;
   name: string;
+  /** Gebinde aus der Zeile, klein geschrieben: zehe, dose oder bund. Es gehört zur Zutat, nicht zur Menge. */
+  gebinde?: string;
+  /** Die Zeile nennt keine Einheit. „Stück“ ist dann nur eine Annahme. */
+  einheitGeraten?: boolean;
 };
 
 const BRUECHE: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
 
-const EINHEITEN: { muster: RegExp; einheit: Rezepteinheit; faktor: number }[] = [
+const EINHEITEN: { muster: RegExp; einheit: Rezepteinheit; faktor: number; gebinde?: string }[] = [
   { muster: /^(kg|kilo|kilogramm)\.?$/i, einheit: 'g', faktor: 1000 },
   { muster: /^(g|gr|gramm)\.?$/i, einheit: 'g', faktor: 1 },
   { muster: /^(l|liter)\.?$/i, einheit: 'ml', faktor: 1000 },
@@ -188,7 +223,9 @@ const EINHEITEN: { muster: RegExp; einheit: Rezepteinheit; faktor: number }[] = 
   { muster: /^(tl|teel\.?|teelöffel)\.?$/i, einheit: 'TL', faktor: 1 },
   { muster: /^(prise|prisen|pr)\.?$/i, einheit: 'Prise', faktor: 1 },
   { muster: /^(stück|stücke|stk|st)\.?$/i, einheit: 'Stück', faktor: 1 },
-  { muster: /^(zehe|zehen|dose|dosen|bund|bunde)$/i, einheit: 'Stück', faktor: 1 },
+  { muster: /^(zehe|zehen)$/i, einheit: 'Stück', faktor: 1, gebinde: 'zehe' },
+  { muster: /^(dose|dosen)$/i, einheit: 'Stück', faktor: 1, gebinde: 'dose' },
+  { muster: /^(bund|bunde)$/i, einheit: 'Stück', faktor: 1, gebinde: 'bund' },
 ];
 
 function leseZahl(text: string): { zahl: number; rest: string } | null {
@@ -239,9 +276,15 @@ export function zerlegeZutat(zeile: string): ZerlegteZeile {
   const [erstes, ...weitere] = rest.split(/\s+/);
   const fund = EINHEITEN.find((e) => e.muster.test(erstes ?? ''));
   if (fund && weitere.length > 0) {
-    return { text, menge: zahl.zahl * fund.faktor, einheit: fund.einheit, name: weitere.join(' ') };
+    return {
+      text,
+      menge: zahl.zahl * fund.faktor,
+      einheit: fund.einheit,
+      name: weitere.join(' '),
+      ...(fund.gebinde ? { gebinde: fund.gebinde } : {}),
+    };
   }
-  return { text, menge: zahl.zahl, einheit: 'Stück', name: rest };
+  return { text, menge: zahl.zahl, einheit: 'Stück', name: rest, einheitGeraten: true };
 }
 
 function normalisiere(text: string): string {
@@ -257,30 +300,56 @@ function normalisiere(text: string): string {
 }
 
 /**
- * Ordnet einen Namen dem Katalog zu (I2). Es zählt nur ein eindeutiger Treffer:
- * der ganze Name oder genau eine Katalogzutat, deren Name als ganzes Wort vorkommt.
- * Bei mehreren möglichen Zutaten gibt es keinen Vorschlag.
+ * Ordnet einen Namen dem Katalog zu (I2). Es zählt nur der ganze Name in Einzahl oder Mehrzahl
+ * und nur, wenn genau eine Katalogzutat so heißt. „Veganer Feta“ ist kein Feta und „Hafermilch“
+ * keine Milch: Solche Zeilen bleiben freier Text, den der Nutzer selbst zuordnen kann.
  */
 export function ordneZu(name: string, katalog: readonly Zutat[]): Zutat | null {
   const gesucht = normalisiere(name);
   if (!gesucht) {
     return null;
   }
-  const namen = (zutat: Zutat) =>
-    [zutat.name, zutat.name_mehrzahl].filter((n): n is string => Boolean(n)).map(normalisiere);
-  const genau = katalog.filter((zutat) => namen(zutat).includes(gesucht));
-  if (genau.length === 1) {
-    return genau[0];
-  }
-  if (genau.length > 1) {
-    return null;
-  }
-  const worte = ` ${gesucht} `;
-  const enthalten = katalog.filter((zutat) => namen(zutat).some((n) => worte.includes(` ${n} `)));
-  return enthalten.length === 1 ? enthalten[0] : null;
+  const genau = katalog.filter((zutat) => katalognamen(zutat).includes(gesucht));
+  return genau.length === 1 ? genau[0] : null;
 }
 
-/** Einheiten, die für eine Zutat umgerechnet werden können. */
+function katalognamen(zutat: Zutat): string[] {
+  return [zutat.name, zutat.name_mehrzahl].filter((n): n is string => Boolean(n)).map(normalisiere);
+}
+
+/** Ein Gebinde aus der Zeile passt nur zu einer Zutat, die der Katalog im selben Gebinde führt. */
+function gebindePasst(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
+  return !zerlegt.gebinde || normalisiere(zutat.stueck_name ?? '') === zerlegt.gebinde;
+}
+
+/**
+ * Menge und Einheit, die beim Zuordnen von Hand übernommen werden dürfen. Passt die Einheit der
+ * Zeile nicht zur Zutat (zum Beispiel „1 cup“ zu einer Zutat in ml), wird nichts übernommen.
+ * Der Nutzer trägt die Menge dann selbst ein, statt dass die Zahl ein neues Etikett bekommt.
+ */
+export function mengeFuerZuordnung(
+  zerlegt: ZerlegteZeile,
+  zutat: Zutat
+): { menge: number; einheit: Rezepteinheit } | null {
+  if (zerlegt.menge === undefined || !(zerlegt.menge > 0) || !zerlegt.einheit) {
+    return null;
+  }
+  if (!erlaubteEinheiten(zutat).includes(zerlegt.einheit) || !gebindePasst(zerlegt, zutat)) {
+    return null;
+  }
+  // Ohne genannte Einheit gilt „Stück“ nur, wenn hinter der Zahl wirklich nur die Zutat steht.
+  if (zerlegt.einheitGeraten && !katalognamen(zutat).includes(normalisiere(zerlegt.name))) {
+    return null;
+  }
+  try {
+    inBasiseinheit(zutat, zerlegt.menge, zerlegt.einheit);
+  } catch {
+    return null;
+  }
+  return { menge: zerlegt.menge, einheit: zerlegt.einheit };
+}
+
+/** Einheiten, die für eine Zutat gewählt werden können. */
 export function erlaubteEinheiten(zutat: Zutat): Rezepteinheit[] {
   const liste: Rezepteinheit[] = [zutat.basis_einheit];
   for (const einheit of ['Stück', 'EL', 'TL'] as const) {
@@ -288,7 +357,7 @@ export function erlaubteEinheiten(zutat: Zutat): Rezepteinheit[] {
       liste.push(einheit);
     }
   }
-  liste.push('Prise');
+  liste.push('Prise', 'nach Geschmack');
   return liste;
 }
 
@@ -297,38 +366,64 @@ export type Vorschlag =
   | { art: 'frei'; text: string };
 
 /**
- * Vorschlag für eine Zeile: eine Katalogzutat nur, wenn Name, Menge und Einheit zusammenpassen.
+ * Vorschlag für eine Zeile: eine Katalogzutat nur, wenn Name, Gebinde, Menge und Einheit zusammenpassen.
  * Alles andere bleibt eine freie Zeile, die der Nutzer selbst zuordnen kann (I3).
  */
 export function schlageVor(zeile: string, katalog: readonly Zutat[]): Vorschlag {
   const zerlegt = zerlegeZutat(zeile);
   const zutat = ordneZu(zerlegt.name, katalog);
-  if (!zutat || zerlegt.menge === undefined || !zerlegt.einheit || !(zerlegt.menge > 0)) {
+  const menge = zutat ? mengeFuerZuordnung(zerlegt, zutat) : null;
+  if (!zutat || !menge) {
     return { art: 'frei', text: zerlegt.text };
   }
-  if (!erlaubteEinheiten(zutat).includes(zerlegt.einheit)) {
-    return { art: 'frei', text: zerlegt.text };
-  }
-  try {
-    inBasiseinheit(zutat, zerlegt.menge, zerlegt.einheit);
-  } catch {
-    return { art: 'frei', text: zerlegt.text };
-  }
-  return { art: 'katalog', text: zerlegt.text, zutat, menge: zerlegt.menge, einheit: zerlegt.einheit };
+  return { art: 'katalog', text: zerlegt.text, zutat, menge: menge.menge, einheit: menge.einheit };
 }
 
-/** Katalogzutaten, die zu einer Eingabe passen, für die Auswahl von Hand. */
-export function sucheZutaten(eingabe: string, katalog: readonly Zutat[], anzahl = 5): Zutat[] {
-  const worte = normalisiere(zerlegeZutat(eingabe).name)
-    .split(' ')
-    .filter((wort) => wort.length >= 3);
+/**
+ * Liest eine von Hand getippte Menge: „1,5“, „1/2“, „1 1/2“, „½“, „¼“, „¾“.
+ * Liefert NaN, wenn der Text keine reine Zahl ist.
+ */
+export function leseMenge(text: string): number {
+  const zahl = leseZahl(text);
+  return zahl && zahl.rest.trim() === '' && !/[-–]|bis/.test(text) ? zahl.zahl : Number.NaN;
+}
+
+/**
+ * Katalogzutaten, die zu einer Eingabe passen, für die Auswahl von Hand. Es zählen Wörter ab
+ * zwei Buchstaben, damit auch „Ei“ gefunden wird. Die besten Treffer stehen vorn: erst der
+ * ganze Name, dann ein Wortanfang, dann ein Vorkommen mitten im Wort (nur ab vier Buchstaben).
+ */
+export function sucheZutaten(eingabe: string, katalog: readonly Zutat[], anzahl = 6): Zutat[] {
+  const zerlegt = zerlegeZutat(eingabe);
+  const ganz = normalisiere(zerlegt.name);
+  const worte = ganz.split(' ').filter((wort) => wort.length >= 2 && !/^\d+$/.test(wort));
   if (worte.length === 0) {
     return [];
   }
-  return katalog
-    .filter((zutat) => {
-      const name = normalisiere(`${zutat.name} ${zutat.name_mehrzahl ?? ''}`);
-      return worte.some((wort) => name.includes(wort) || name.split(' ').some((teil) => wort.includes(teil) && teil.length >= 4));
-    })
-    .slice(0, anzahl);
+  const bewertet: { zutat: Zutat; rang: number }[] = [];
+  for (const zutat of katalog) {
+    const namen = katalognamen(zutat);
+    const teile = namen.flatMap((n) => n.split(' '));
+    let rang = 0;
+    if (namen.includes(ganz) || worte.some((wort) => namen.includes(wort))) {
+      rang = 4;
+    } else if (worte.some((wort) => teile.includes(wort))) {
+      rang = 3;
+    } else if (worte.some((wort) => teile.some((teil) => teil.startsWith(wort)))) {
+      rang = 2;
+    } else if (
+      worte.some(
+        (wort) => wort.length >= 4 && teile.some((teil) => teil.includes(wort) || (teil.length >= 4 && wort.includes(teil)))
+      )
+    ) {
+      rang = 1;
+    }
+    if (rang > 0) {
+      bewertet.push({ zutat, rang });
+    }
+  }
+  return bewertet
+    .sort((a, b) => b.rang - a.rang || a.zutat.name.length - b.zutat.name.length)
+    .slice(0, anzahl)
+    .map((eintrag) => eintrag.zutat);
 }

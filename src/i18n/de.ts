@@ -198,8 +198,12 @@ export const de = {
     importHinweis:
       'Das Rezept wird nur auf deinem iPhone in deinem Kochbuch gespeichert, zusammen mit dem Link zur Quelle. Fotos werden nicht übernommen.',
     fehler: {
-      adresse: 'Das ist keine gültige Adresse. Sie muss mit https:// beginnen. Kopiere den Link am besten aus dem Browser.',
+      adresse:
+        'Das ist keine gültige Adresse. Sie muss mit https:// oder http:// beginnen. Kopiere den Link am besten aus dem Browser.',
       netz: 'Die Seite ist nicht erreichbar. Prüfe deine Internetverbindung und versuch es noch einmal.',
+      seite:
+        'Die Seite gibt das Rezept nicht heraus. Vielleicht gibt es die Adresse nicht mehr, oder die Seite sperrt das Einlesen. Du kannst das Rezept unten von Hand eintragen.',
+      zuGross: 'Diese Seite ist zu groß zum Einlesen. Du kannst das Rezept unten von Hand eintragen.',
       keineDaten:
         'Auf dieser Seite hat die App kein Rezept zum Einlesen gefunden. Du kannst es unten von Hand eintragen.',
     },
@@ -223,6 +227,9 @@ export const de = {
     entfernen: 'Entfernen',
     speichern: 'Speichern',
     unvollstaendig: 'Es fehlt noch ein Titel und mindestens eine Zutat oder ein Schritt.',
+    mengeFehlt:
+      'Bei mindestens einer Zutat fehlt die Menge. Trag eine Zahl ein, zum Beispiel 200, 1,5 oder 1/2, oder wähle „nach Geschmack“.',
+    portionenPruefen: 'Die Seite nennt keine eindeutige Portionszahl. Bitte trag sie selbst ein.',
     loeschen: 'Rezept löschen',
     loeschenFrage: 'Wirklich löschen? Das lässt sich nicht zurücknehmen.',
     loeschenJa: 'Ja, löschen',
@@ -249,6 +256,7 @@ export const de = {
     tipp: 'Tipp vom Koch',
     timerStart: (dauer: string) => `Timer starten (${dauer})`,
     timerStopp: 'Timer beenden',
+    timerOhneMitteilung: 'Für diesen Timer kommt keine Mitteilung. Er läuft nur in der App.',
     timerLaeuft: (rest: string) => `Timer läuft: ${rest}`,
     timerFertig: 'Timer abgelaufen',
     timerSchritt: (nummer: number, rest: string) => `Schritt ${nummer}: ${rest}`,

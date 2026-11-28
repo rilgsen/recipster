@@ -7,9 +7,18 @@ import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
 import { importiere } from '@/lib/abruf';
-import { erlaubteEinheiten, schlageVor, sucheZutaten, zerlegeZutat, type Importfehler } from '@/lib/import';
-import type { Rezepteinheit, Zutat } from '@/lib/katalog';
-import { formatiereZahl, MAX_PERSONEN, MIN_PERSONEN } from '@/lib/mengen';
+import {
+  erlaubteEinheiten,
+  leseMenge,
+  mengeFuerZuordnung,
+  schlageVor,
+  sucheZutaten,
+  zerlegeZutat,
+  type Importfehler,
+} from '@/lib/import';
+import { ohneMenge, type Rezepteinheit, type Zutat } from '@/lib/katalog';
+import { formatiereZahl, MAX_REZEPTPORTIONEN, MIN_PERSONEN } from '@/lib/mengen';
+import { storniereMitteilung } from '@/lib/mitteilungen';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from '@/lib/rezepte';
 import { EIGEN_PRAEFIX, neueId, pruefeEigenesRezept } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -24,6 +33,13 @@ type Zeile = {
 };
 
 type Schrittzeile = { schluessel: string; text: string; timer_sekunden?: number };
+
+function mengeAus(zeile: Zeile): number {
+  if (zeile.einheit === 'nach Geschmack') {
+    return 0;
+  }
+  return zeile.einheit === 'Prise' ? leseMenge(zeile.menge) || 1 : leseMenge(zeile.menge);
+}
 
 function leereZeile(): Zeile {
   return { schluessel: neueId(), text: '', menge: '', einheit: 'g' };
@@ -56,8 +72,11 @@ function zeilenAus(rezept: Rezept): Zeile[] {
   ];
 }
 
-function alsZahl(text: string): number {
-  return Number(text.replace(',', '.').replace('½', '.5').replace(/\s+/g, ''));
+function einheitName(einheit: Rezepteinheit, zutat: Zutat): string {
+  if (einheit === 'nach Geschmack') {
+    return de.mengen.nachGeschmack;
+  }
+  return einheit === 'Stück' && zutat.stueck_name ? zutat.stueck_name : einheit;
 }
 
 /** Eigenes Rezept anlegen, aus einem Link holen oder ändern (Regeln I1 bis I5). */
@@ -70,6 +89,9 @@ export default function Eigenes() {
   const vorhanden = id ? zustand.eigeneRezepte.find((r) => r.id === id) : undefined;
 
   const [link, setLink] = useState(vorhanden?.quellenlink ?? '');
+  // Die Quelle gehört zu den eingelesenen Daten, nicht zum Eingabefeld. Sie wechselt nur mit einem neuen Import.
+  const [importQuelle, setImportQuelle] = useState<string | undefined>(undefined);
+  const [mengeFehlt, setMengeFehlt] = useState(false);
   const [laedt, setLaedt] = useState(false);
   const [fehler, setFehler] = useState<Importfehler | null>(null);
   const [meldung, setMeldung] = useState('');
@@ -94,14 +116,21 @@ export default function Eigenes() {
     setLaedt(true);
     setFehler(null);
     setMeldung('');
-    const ergebnis = await importiere(link);
-    setLaedt(false);
+    let ergebnis: Awaited<ReturnType<typeof importiere>>;
+    try {
+      ergebnis = await importiere(link);
+    } catch {
+      ergebnis = { fehler: 'keineDaten' };
+    } finally {
+      setLaedt(false);
+    }
     if ('fehler' in ergebnis) {
       setFehler(ergebnis.fehler);
       return;
     }
     const neueZeilen = ergebnis.rezept.zutaten.map((text) => zeileAusText(text, zutaten));
     setLink(ergebnis.link);
+    setImportQuelle(ergebnis.link);
     setTitel(ergebnis.rezept.titel);
     setPortionen(ergebnis.rezept.portionen);
     setMinuten(ergebnis.rezept.minuten ? String(ergebnis.rezept.minuten) : '');
@@ -112,7 +141,19 @@ export default function Eigenes() {
         : [{ schluessel: neueId(), text: '' }]
     );
     const zugeordnet = neueZeilen.filter((z) => z.zutatId).length;
-    setMeldung(de.eigenes.gefunden(zugeordnet, neueZeilen.length - zugeordnet));
+    setMeldung(
+      de.eigenes.gefunden(zugeordnet, neueZeilen.length - zugeordnet) +
+        (ergebnis.rezept.portionenUnsicher ? ` ${de.eigenes.portionenPruefen}` : '')
+    );
+  };
+
+  // Laufende Timer hängen an den alten Schritten. Ihre Mitteilungen dürfen nicht übrig bleiben.
+  const verwerfeTimer = (rezeptId: string) => {
+    for (const timer of zustand.timer) {
+      if (timer.rezeptId === rezeptId) {
+        storniereMitteilung(timer.mitteilungId);
+      }
+    }
   };
 
   const speichern = () => {
@@ -120,26 +161,28 @@ export default function Eigenes() {
       id: vorhanden?.id ?? `${EIGEN_PRAEFIX}${neueId()}`,
       titel,
       mahlzeit,
-      minuten: alsZahl(minuten) || 0,
+      minuten: Number(minuten) || 0,
       portionen,
       ernaehrung,
       zutaten: zeilen
         .filter((z) => z.zutatId)
         .map((z) => ({
           zutat_id: z.zutatId as string,
-          menge: z.einheit === 'Prise' ? alsZahl(z.menge) || 1 : alsZahl(z.menge),
+          menge: mengeAus(z),
           einheit: z.einheit,
         })),
       freie_zutaten: zeilen.filter((z) => !z.zutatId).map((z) => z.text),
       schritte: schritte.map((s) => ({ text: s.text, timer_sekunden: s.timer_sekunden })),
-      // Der Link gilt nur, wenn er zu diesem Rezept gehört: nach einem Import oder beim Ändern.
-      quellenlink: meldung || vorhanden?.quellenlink ? link : undefined,
+      // Die Quelle ist die Adresse, von der die Daten wirklich kamen, oder die schon gespeicherte.
+      quellenlink: importQuelle ?? vorhanden?.quellenlink,
     });
-    const mengeFehlt = zeilen.some((z) => z.zutatId && z.einheit !== 'Prise' && !(alsZahl(z.menge) > 0));
-    if (!rezept || mengeFehlt) {
-      setUnvollstaendig(true);
+    const ohneZahl = zeilen.some((z) => z.zutatId && !ohneMenge(z.einheit) && !(leseMenge(z.menge) > 0));
+    setMengeFehlt(ohneZahl);
+    setUnvollstaendig(!rezept);
+    if (!rezept || ohneZahl) {
       return;
     }
+    verwerfeTimer(rezept.id);
     aktion({ typ: 'eigenesRezeptSpeichern', rezept });
     router.back();
   };
@@ -202,7 +245,7 @@ export default function Eigenes() {
           <Zaehler
             wert={portionen}
             min={MIN_PERSONEN}
-            max={MAX_PERSONEN}
+            max={MAX_REZEPTPORTIONEN}
             onAendern={setPortionen}
             beschriftung={de.eigenes.portionen}
           />
@@ -249,21 +292,23 @@ export default function Eigenes() {
                   </View>
                   {zeile.text ? <Text style={styles.hinweis}>{zeile.text}</Text> : null}
                   <View style={styles.zeile}>
-                    <TextInput
-                      value={zeile.menge}
-                      onChangeText={(menge) => aendereZeile(zeile.schluessel, { menge })}
-                      placeholder={de.eigenes.menge}
-                      placeholderTextColor={Basis.textGedaempft}
-                      accessibilityLabel={`${de.eigenes.menge} ${zutat.name}`}
-                      keyboardType="decimal-pad"
-                      maxLength={7}
-                      style={[styles.eingabe, styles.kurz]}
-                    />
+                    {zeile.einheit === 'nach Geschmack' ? null : (
+                      <TextInput
+                        value={zeile.menge}
+                        onChangeText={(menge) => aendereZeile(zeile.schluessel, { menge })}
+                        placeholder={de.eigenes.menge}
+                        placeholderTextColor={Basis.textGedaempft}
+                        accessibilityLabel={`${de.eigenes.menge} ${zutat.name}`}
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={7}
+                        style={[styles.eingabe, styles.kurz]}
+                      />
+                    )}
                     <View style={[styles.chips, styles.flex]}>
                       {erlaubteEinheiten(zutat).map((einheit) => (
                         <Chip
                           key={einheit}
-                          titel={einheit === 'Stück' && zutat.stueck_name ? zutat.stueck_name : einheit}
+                          titel={einheitName(einheit, zutat)}
                           aktiv={einheit === zeile.einheit}
                           onPress={() => aendereZeile(zeile.schluessel, { einheit })}
                         />
@@ -306,15 +351,12 @@ export default function Eigenes() {
                           key={kandidat.id}
                           titel={kandidat.name}
                           onPress={() => {
-                            const zerlegt = zerlegeZutat(zeile.text);
-                            const erlaubt = erlaubteEinheiten(kandidat);
+                            // Menge und Einheit nur übernehmen, wenn sie zur Zutat passen. Sonst trägt der Nutzer sie ein.
+                            const menge = mengeFuerZuordnung(zerlegeZutat(zeile.text), kandidat);
                             aendereZeile(zeile.schluessel, {
                               zutatId: kandidat.id,
-                              menge: zerlegt.menge ? formatiereZahl(Math.round(zerlegt.menge * 100) / 100) : '',
-                              einheit:
-                                zerlegt.einheit && erlaubt.includes(zerlegt.einheit)
-                                  ? zerlegt.einheit
-                                  : kandidat.basis_einheit,
+                              menge: menge ? formatiereZahl(Math.round(menge.menge * 100) / 100) : '',
+                              einheit: menge ? menge.einheit : kandidat.basis_einheit,
                             });
                           }}
                         />
@@ -363,6 +405,11 @@ export default function Eigenes() {
         />
       </Abschnitt>
 
+      {mengeFehlt ? (
+        <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
+          {de.eigenes.mengeFehlt}
+        </Text>
+      ) : null}
       {unvollstaendig ? (
         <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
           {de.eigenes.unvollstaendig}
@@ -378,6 +425,7 @@ export default function Eigenes() {
               titel={de.eigenes.loeschenJa}
               art="warnung"
               onPress={() => {
+                verwerfeTimer(vorhanden.id);
                 aktion({ typ: 'eigenesRezeptLoeschen', id: vorhanden.id });
                 router.dismissTo('/rezepte');
               }}

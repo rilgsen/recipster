@@ -15,6 +15,17 @@ export const LOEFFEL_SCHRITT = 0.25;
 export const MIN_PERSONEN = 1;
 export const MAX_PERSONEN = 12;
 
+/** Obergrenze für die Portionen, auf die ein eigenes oder eingelesenes Rezept ausgelegt sein kann. */
+export const MAX_REZEPTPORTIONEN = 48;
+
+/** Die Portionsbasis eines Rezepts. Sie darf größer sein als die Personenzahl beim Kochen. */
+export function begrenzeRezeptportionen(portionen: number): number {
+  if (!Number.isFinite(portionen)) {
+    return 2;
+  }
+  return Math.min(MAX_REZEPTPORTIONEN, Math.max(1, Math.round(portionen)));
+}
+
 export function begrenzePersonen(personen: number): number {
   if (!Number.isFinite(personen)) {
     return MIN_PERSONEN;
