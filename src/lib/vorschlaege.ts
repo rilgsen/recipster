@@ -38,7 +38,8 @@ export function zutatenImVorrat(
 ): { vorhanden: number; von: number } {
   const ids = [...new Set(rezept.zutaten.map((z) => z.zutat_id))];
   const bekannt = ids.map((id) => katalog.get(id)).filter((zutat): zutat is Zutat => zutat !== undefined);
-  return { vorhanden: bekannt.filter((zutat) => istVorhanden(zutat, vorrat)).length, von: bekannt.length };
+  // Eine Zutat, die es im Katalog nicht mehr gibt, zählt mit und gilt als nicht vorhanden.
+  return { vorhanden: bekannt.filter((zutat) => istVorhanden(zutat, vorrat)).length, von: ids.length };
 }
 
 /**
@@ -70,7 +71,8 @@ export function vorschlaege(anfrage: Vorschlagsanfrage): Vorschlagsergebnis {
     [...liste].sort(
       (a, b) =>
         imVorrat(b) - imVorrat(a) ||
-        a.minuten - b.minuten ||
+        // Eine fehlende Kochzeit (0) ist unbekannt, nicht kurz. Solche Rezepte stehen hinten.
+        (a.minuten > 0 ? a.minuten : Number.POSITIVE_INFINITY) - (b.minuten > 0 ? b.minuten : Number.POSITIVE_INFINITY) ||
         a.titel.localeCompare(b.titel, 'de')
     );
 

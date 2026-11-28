@@ -1,7 +1,7 @@
 import type { Tag } from './datum';
 import { begrenzePersonen, begrenzeRezeptportionen } from './mengen';
 import { REZEPTEINHEITEN, type Rezeptzutat } from './katalog';
-import { MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
+import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
 
 /**
  * Alles, was der Nutzer erzeugt. Mitgelieferte Rezepte und der Katalog gehören nicht dazu,
@@ -115,7 +115,7 @@ export type Aktion =
       typ: 'einkaufAbschliessen';
       heute: Tag;
       gekauft: { zutatId: string; name: string }[];
-      freiGekauft?: { planId: string; zeile: string }[];
+      freiGekauft?: { planId: string; zeile: string; text?: string }[];
       /** Haken, die stehen bleiben, weil der Posten nur zum Teil gekauft ist (Regel E5). */
       behalten?: string[];
     }
@@ -224,6 +224,11 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         }
       }
       const frei = aktion.freiGekauft ?? [];
+      for (const zeile of frei) {
+        if (zeile.text) {
+          zaehle(zeile.text);
+        }
+      }
       return {
         ...zustand,
         plan:
@@ -275,6 +280,8 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         vorrat,
         rezeptstatus,
         plan: zustand.plan.map((e) => (e.id === aktion.planId ? { ...e, gekocht: true } : e)),
+        // Das Gericht ist fertig, egal von wo aus es bestätigt wurde. Seine Timer enden.
+        timer: eintrag.rezeptId ? zustand.timer.filter((t) => t.rezeptId !== eintrag.rezeptId) : zustand.timer,
       };
     }
     case 'timerStart':
@@ -325,6 +332,50 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
  * wird durch Startwerte ersetzt, bekannte Teile bleiben erhalten.
  */
 export function ausGespeichertem(roh: unknown): Zustand {
+  return mitZeilenkennungen(leseGespeichertes(roh));
+}
+
+/**
+ * Wandelt Stände um, in denen freie Zutatenzeilen nur über ihren Text gemerkt waren.
+ * Heute gehört die Stelle der Zeile dazu („0:1 Becher Schmand“), damit zwei gleichlautende Zeilen
+ * getrennte Haken haben. Ein alter Eintrag gilt für jede Zeile mit diesem Text, so wie früher.
+ */
+function mitZeilenkennungen(zustand: Zustand): Zustand {
+  const zeilenVon = (rezeptId: string | undefined) =>
+    (zustand.eigeneRezepte.find((r) => r.id === rezeptId)?.freie_zutaten ?? []).map((text, index) => ({
+      text,
+      kennung: `${index}:${text}`,
+    }));
+  const neu = (eintrag: string, zeilen: { text: string; kennung: string }[]) =>
+    zeilen.some((z) => z.kennung === eintrag)
+      ? [eintrag]
+      : zeilen.filter((z) => z.text === eintrag).map((z) => z.kennung);
+
+  const plan = zustand.plan.map((e) => {
+    if (!e.freiErledigt || e.freiErledigt.length === 0) {
+      return e;
+    }
+    const zeilen = zeilenVon(e.rezeptId);
+    return { ...e, freiErledigt: [...new Set(e.freiErledigt.flatMap((eintrag) => neu(eintrag, zeilen)))] };
+  });
+  const einkaufAbgehakt: Record<string, number | null> = {};
+  for (const [schluessel, wert] of Object.entries(zustand.einkaufAbgehakt)) {
+    const eintrag = schluessel.startsWith('frei:')
+      ? zustand.plan.find((e) => schluessel.startsWith(`frei:${e.id}:`))
+      : undefined;
+    if (!eintrag) {
+      einkaufAbgehakt[schluessel] = wert;
+      continue;
+    }
+    const vorn = `frei:${eintrag.id}:`;
+    for (const kennung of neu(schluessel.slice(vorn.length), zeilenVon(eintrag.rezeptId))) {
+      einkaufAbgehakt[vorn + kennung] = wert;
+    }
+  }
+  return { ...zustand, plan, einkaufAbgehakt };
+}
+
+function leseGespeichertes(roh: unknown): Zustand {
   if (!roh || typeof roh !== 'object') {
     return STARTZUSTAND;
   }
@@ -338,7 +389,11 @@ export function ausGespeichertem(roh: unknown): Zustand {
         typeof einstellungen.personen === 'number' ? einstellungen.personen : STARTZUSTAND.einstellungen.personen
       ),
       ernaehrung: Array.isArray(einstellungen.ernaehrung)
-        ? einstellungen.ernaehrung.filter((form): form is string => typeof form === 'string')
+        ? // Nur Formen, die sich in den Einstellungen auch wieder abwählen lassen. Ein alter Wert wie
+          // „glutenfrei“ würde sonst unsichtbar alle Rezepte ausfiltern.
+          einstellungen.ernaehrung.filter(
+            (form): form is string => typeof form === 'string' && (ERNAEHRUNGSFORMEN as readonly string[]).includes(form)
+          )
         : [],
       kochwelt:
         typeof einstellungen.kochwelt === 'string' ? einstellungen.kochwelt : STARTZUSTAND.einstellungen.kochwelt,

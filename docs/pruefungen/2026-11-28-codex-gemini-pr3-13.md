@@ -78,3 +78,28 @@ Vor dem Store, nicht vor dem Merge:
 - Nährwerte aus einer Nährwerttabelle nachrechnen und die Einordnung „Keto“ daraus ableiten. Gemini schätzt die Zucchini-Lasagne auf 20 bis 24 g Kohlenhydrate je Portion statt 13 g. Nachgerechnet habe ich das nicht.
 - Rechtliche Prüfung von Link-Import und KI-Bildern, Seiten für Datenschutz und Hilfe.
 - Feinheiten, die Gemini als unklar nennt und die ich nicht entschieden habe: Verschieben über mehr als 14 Tage, Referenzgerät für S8-1, die feste Abdunklung hinter den Blättern.
+
+## Nachprüfung von Pull Request 14 durch Codex (28.11.2026, abends)
+
+Art der Prüfung: unabhängige Prüfung durch Codex am Stand `f3c6758`, mit eigenen Gegenproben an gerenderten Bildschirmen. Urteil: nicht mergen (2 Blocker, 8 wichtige Befunde, 3 Hinweise). Die Bewertung stammt von Claude (Eigenprüfung), belegt durch technische Tests: 423 Tests, davon 15 neue, sieben davon an den echten Bildschirmen mit Speicherstand vorher und nachher.
+
+Zur Einordnung: Codex nennt den Kaltstart des Editors, den Altfilter „glutenfrei“ und die fehlende Kochzeit „Befunde aus der letzten Prüfung“. In den beiden Berichten, die mir vorlagen, standen sie nicht. Ich hatte sie deshalb nicht bewertet, übergangen habe ich sie nicht. Richtig sind alle drei.
+
+| Befund | Urteil | Was daraus wird |
+| --- | --- | --- |
+| 1 Haken „nach Geschmack“ lässt späteren Mengenbedarf verschwinden (Blocker) | Übernommen | Was auf der Liste offen ist, wird nie gebucht, egal warum es offen ist. Test am Einkaufsbildschirm bis in den gespeicherten Vorrat. |
+| 2 Kaltstart des Editors überschreibt ein Rezept, Erstauswahl lässt sich umgehen (Blocker) | Übernommen | Vor dem Laden erscheint kein Bildschirm mehr. Die Erstauswahl gilt für jeden Einstieg. Tests: Editor mit verzögertem Speicher behält Zutaten und freie Zeilen, direkter Aufruf einer Rezeptseite landet auf der Erstauswahl. |
+| 3 Ein Termin jenseits von 14 Tagen verhindert den Abschluss | Abgewandelt | Der Abschluss richtet sich nach der angezeigten Liste statt nach allem bis in die Zukunft. Den Bedarf je Haken speichere ich nicht. Nachteil: Der spätere Bedarf steht danach nicht auf der Liste, weil die Zutat als vorhanden gilt. Das ist die bekannte Vereinfachung des Vorrats ohne Mengen und steht jetzt in E5. Test am Bildschirm. |
+| 4 Verspätete Timerplanung bringt beendete Timer zurück, Heute und Woche stornieren nicht | Übernommen | Eine Stelle räumt auf (`src/lib/kochtimer.ts`): fertig gekocht aus jedem Weg, Rezept geändert, Rezept gelöscht. Ausstehende Starts werden ungültig, eine verspätete Mitteilung wird storniert. Zwei Tests an den Bildschirmen mit verzögerter Antwort. Für Ändern und Löschen gilt derselbe Code, einen eigenen Bildschirmtest dafür gibt es nicht. |
+| 5 Entzogene Erlaubnis überspringt den Hinweis | Übernommen | Der erste Tipp zeigt den Hinweis, der zweite startet ohne Mitteilung. Die Kennzeichnung steht an jedem laufenden Timer, die Übersicht zeigt auch Timer anderer Rezepte. Test am Bildschirm. |
+| 6 Import verwirft Klammerzusätze und liest „1 Blech (12 Portionen)“ falsch | Übernommen | Zeilen mit fremder Klammerangabe oder Warenmerkmal bleiben frei. Ausdrücklich genannte Portionen zählen, mehrdeutige Angaben werden zur Prüfung gemeldet. Die Liste der Warenmerkmale ist kurz und nicht vollständig. |
+| 7 Quelle bei Weiterleitung | Übernommen | Es zählt die Adresse der Antwort. Test im Abruf, nicht bis zum gespeicherten Rezept. |
+| 8 Alte freie Zeilen und Haken gehen verloren, kein Kaufzähler | Übernommen | Alte Einträge werden beim Laden umgewandelt, ein alter Eintrag gilt für jede Zeile mit diesem Text. Gekaufte freie Zeilen zählen für „Häufig gekauft“. |
+| 9 Katalogwechsel in Rezept, Kochmodus und Vorschlag | Übernommen, Migration nicht | Der Hinweis auf eine nicht umrechenbare Einheit steht jetzt auch am Rezept und im Kochmodus. Unbekannte Zutaten zählen im Vorschlag mit. Eine Umwandlung alter Haken bei geänderter Basiseinheit gibt es nicht, weil die Basiseinheit festgeschrieben ist. Sie muss mit der ersten solchen Änderung kommen. |
+| 10 Altfilter „glutenfrei“, fehlende Kochzeit | Übernommen | Nicht mehr wählbare Ernährungsformen fallen beim Laden weg. Ohne Kochzeit ist ein Rezept unbekannt lang. |
+| Hinweis: Importgrenzen unsichtbar | Übernommen, Größe offen | Kürzungen werden gemeldet, bis zu 50 Rezeptknoten werden durchsucht. Ohne Längenangabe der Seite wird weiter erst ganz gelesen. |
+| Hinweis: g und ml, Rundung vor oder nach dem Summieren | In der Spec festgelegt | Summiert wird ungerundet, gerundet erst in der Anzeige. Beispiel Mozzarella steht in E2. |
+| Hinweis: Tests bilden die Nutzerwege ungleich ab | Übernommen | Die reproduzierten Fehler sind Tests an den echten Bildschirmen und prüfen den gespeicherten Stand und die stornierten Mitteilungen. |
+
+Weiter offen: Schreibfehler beim Speichern werden still abgefangen (Codex erwähnt es beim Status, ohne eigenen Befund). Der Gerätetest und die acht Bilder bleiben wie oben, die Bilder hat Rasmus bis zur Polish-Phase zurückgestellt.
+

@@ -18,7 +18,7 @@ import {
 } from '@/lib/import';
 import { ohneMenge, type Rezepteinheit, type Zutat } from '@/lib/katalog';
 import { formatiereZahl, MAX_REZEPTPORTIONEN, MIN_PERSONEN } from '@/lib/mengen';
-import { storniereMitteilung } from '@/lib/mitteilungen';
+import { beendeTimerVon } from '@/lib/kochtimer';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from '@/lib/rezepte';
 import { EIGEN_PRAEFIX, neueId, pruefeEigenesRezept } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -143,18 +143,14 @@ export default function Eigenes() {
     const zugeordnet = neueZeilen.filter((z) => z.zutatId).length;
     setMeldung(
       de.eigenes.gefunden(zugeordnet, neueZeilen.length - zugeordnet) +
-        (ergebnis.rezept.portionenUnsicher ? ` ${de.eigenes.portionenPruefen}` : '')
+        (ergebnis.rezept.portionenUnsicher ? ` ${de.eigenes.portionenPruefen}` : '') +
+        (ergebnis.rezept.gekuerzt ? ` ${de.eigenes.gekuerzt}` : '')
     );
   };
 
-  // Laufende Timer hängen an den alten Schritten. Ihre Mitteilungen dürfen nicht übrig bleiben.
-  const verwerfeTimer = (rezeptId: string) => {
-    for (const timer of zustand.timer) {
-      if (timer.rezeptId === rezeptId) {
-        storniereMitteilung(timer.mitteilungId);
-      }
-    }
-  };
+  // Laufende Timer hängen an den alten Schritten. Ihre Mitteilungen dürfen nicht übrig bleiben,
+  // auch nicht die eines Starts, der gerade noch geplant wird.
+  const verwerfeTimer = (rezeptId: string) => beendeTimerVon(rezeptId, zustand.timer);
 
   const speichern = () => {
     const rezept = pruefeEigenesRezept({

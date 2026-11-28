@@ -221,24 +221,24 @@ export function mitHaken(posten: readonly Posten[], haken: Haken): Listenposten[
 export type Abschluss = {
   /** Zutaten, die in den Vorrat gebucht werden. */
   gekauft: { zutatId: string; name: string }[];
-  /** Freie Zeilen, die als eingekauft gelten. */
-  freiGekauft: { planId: string; zeile: string }[];
-  /** Haken, die stehen bleiben, weil der Posten nur zum Teil gekauft ist. */
+  /** Freie Zeilen, die als eingekauft gelten. Der Text zählt für „Häufig gekauft“. */
+  freiGekauft: { planId: string; zeile: string; text: string }[];
+  /** Haken, die stehen bleiben, weil der Posten auf der Liste noch offen ist. */
   behalten: string[];
 };
 
 /**
- * Leitet den Abschluss des Einkaufs aus den gespeicherten Haken ab (Regeln E4 und E5),
- * nicht aus dem, was gerade auf dem Bildschirm steht:
- * - Jeder Haken an einer Katalogzutat wird in den Vorrat gebucht, auch wenn der Posten im
- *   gewählten Zeitraum nicht sichtbar ist. Abgehakt heißt gekauft.
- * - Ist der Bedarf nach dem Abhaken gestiegen und der Rest noch offen, wird nichts gebucht.
- *   Der Haken bleibt mit der gekauften Menge stehen, damit der Rest auf der Liste bleibt.
+ * Leitet den Abschluss des Einkaufs ab (Regeln E4 und E5). Maßgeblich ist die Liste, die der
+ * Nutzer gerade sieht, zusammen mit den gespeicherten Haken:
+ * - Ein Posten, der auf der Liste offen ist, wird nie gebucht. Hat er einen Haken (Teilkauf,
+ *   oder „nach Geschmack“ abgehakt und später kam eine Menge dazu), bleibt der Haken stehen.
+ * - Jeder andere Haken an einer Katalogzutat wird in den Vorrat gebucht, auch wenn der Posten
+ *   im gewählten Zeitraum nicht auf der Liste steht. Abgehakt heißt gekauft.
  * - Haken an freien Zeilen gelten für ihren Planeintrag, auch außerhalb des Zeitraums.
  * - Haken ohne Zutat oder ohne Planeintrag verfallen.
  *
- * `posten` muss ohne Zeitgrenze berechnet sein, damit ein Teilkauf auch dann erkannt wird,
- * wenn der Bedarf außerhalb des angezeigten Zeitraums liegt.
+ * `posten` ist die Liste des gewählten Zeitraums mit Haken. Bedarf, der erst nach dem Zeitraum
+ * anfällt, hält den Abschluss nicht auf.
  */
 export function planeAbschluss(anfrage: {
   haken: Haken;
@@ -248,7 +248,7 @@ export function planeAbschluss(anfrage: {
   katalog: ReadonlyMap<string, Zutat>;
 }): Abschluss {
   const { haken, posten, katalog } = anfrage;
-  const teilweise = new Set(posten.filter((p) => p.schonAbgehakt !== undefined).map((p) => p.zutat.id));
+  const offen = new Set(posten.filter((p) => !p.abgehakt).map((p) => p.zutat.id));
   const gekauft: Abschluss['gekauft'] = [];
   const behalten: string[] = [];
   for (const schluessel of Object.keys(haken)) {
@@ -256,7 +256,7 @@ export function planeAbschluss(anfrage: {
     if (!zutat) {
       continue;
     }
-    if (teilweise.has(schluessel)) {
+    if (offen.has(schluessel)) {
       behalten.push(schluessel);
     } else {
       gekauft.push({ zutatId: zutat.id, name: zutat.name });
@@ -264,7 +264,7 @@ export function planeAbschluss(anfrage: {
   }
   const freiGekauft = freiePosten({ plan: anfrage.plan, rezeptNach: anfrage.rezeptNach })
     .filter((f) => f.schluessel in haken)
-    .map((f) => ({ planId: f.planId, zeile: f.zeile }));
+    .map((f) => ({ planId: f.planId, zeile: f.zeile, text: f.text }));
   return { gekauft, freiGekauft, behalten };
 }
 

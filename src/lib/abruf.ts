@@ -19,6 +19,7 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
   const abbruch = new AbortController();
   const uhr = setTimeout(() => abbruch.abort(), ZEIT_MS);
   let html: string;
+  let quelle = link;
   try {
     const antwort = await fetch(link, { signal: abbruch.signal, headers: { Accept: 'text/html' } });
     if (!antwort.ok) {
@@ -36,6 +37,8 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
       return { fehler: 'zuGross' };
     }
     html = text;
+    // Nach einer Weiterleitung ist die Quelle die Adresse, von der die Daten wirklich kamen (I4).
+    quelle = (typeof antwort.url === 'string' && pruefeAdresse(antwort.url)) || link;
   } catch {
     return { fehler: 'netz' };
   } finally {
@@ -43,7 +46,7 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
   }
   try {
     const rezept = leseSeite(html);
-    return rezept ? { rezept, link } : { fehler: 'keineDaten' };
+    return rezept ? { rezept, link: quelle } : { fehler: 'keineDaten' };
   } catch {
     return { fehler: 'keineDaten' };
   }

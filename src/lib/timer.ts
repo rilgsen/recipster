@@ -47,3 +47,15 @@ export async function einmalGleichzeitig(schluessel: string, aufgabe: () => Prom
     laufend.delete(schluessel);
   }
 }
+
+const startmarken = new Map<string, number>();
+
+/** Marke für die Starts eines Rezepts. Ändert sie sich, während ein Start noch läuft, ist er überholt. */
+export function startmarke(rezeptId: string): number {
+  return startmarken.get(rezeptId) ?? 0;
+}
+
+/** Macht alle noch laufenden Starts eines Rezepts ungültig: nach dem Kochen, Ändern oder Löschen. */
+export function entwerteStarts(rezeptId: string): void {
+  startmarken.set(rezeptId, startmarke(rezeptId) + 1);
+}

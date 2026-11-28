@@ -143,6 +143,16 @@ export function zutatName(zutat: Zutat, menge: number, einheit: Rezepteinheit): 
  * Menge in der Basiseinheit nach Umrechnung auf die Personenzahl, null bei einer Prise.
  * Gerechnet wird mit der Menge, die das Rezept anzeigt, also nach der Stück-Rundung.
  */
+/** Ob sich die Zeile in die Basiseinheit der Zutat umrechnen lässt. Nach einer Katalogänderung kann das fehlen. */
+export function istUmrechenbar(zutat: Zutat, zeile: Rezeptzutat): boolean {
+  try {
+    inBasiseinheit(zutat, zeile.menge, zeile.einheit);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function basismengeFuer(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
   return inBasiseinheit(zutat, mengeImRezept(zutat, zeile, faktor), zeile.einheit);
 }

@@ -10,6 +10,9 @@ import {
   type ReactNode,
 } from 'react';
 
+import { StyleSheet, View } from 'react-native';
+
+import { Basis } from '@/constants/theme';
 import { alsKarte, MITGELIEFERTE_REZEPTE, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import type { Zutat } from '@/lib/katalog';
 import { reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
@@ -73,8 +76,17 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   if (ladefehler) {
     return <Ladefehler onNeuLaden={neuLaden} onLeerBeginnen={leerBeginnen} />;
   }
+  if (!geladen) {
+    // Kein Bildschirm arbeitet mit dem leeren Startzustand, solange die gespeicherten Daten noch laden.
+    // Sonst könnte ein Formular leer starten und beim Speichern ein vorhandenes Rezept ersetzen.
+    return <View style={styles.leer} />;
+  }
   return <Kontext.Provider value={inhalt}>{children}</Kontext.Provider>;
 }
+
+const styles = StyleSheet.create({
+  leer: { flex: 1, backgroundColor: Basis.hintergrund },
+});
 
 export function useStore(): Inhalt {
   const inhalt = useContext(Kontext);

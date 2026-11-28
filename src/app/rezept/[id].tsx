@@ -13,6 +13,7 @@ import { kurzesDatum, tageAb, wochentagKurz } from '@/lib/datum';
 import {
   begrenzePersonen,
   formatiereMenge,
+  istUmrechenbar,
   MAX_PERSONEN,
   MIN_PERSONEN,
   portionsfaktor,
@@ -134,6 +135,7 @@ export default function RezeptSeite() {
                 <Text style={styles.zutatName}>
                   {zutatName(zutat, menge, zeile.einheit)}
                   {zeile.zusatz ? ` (${zeile.zusatz})` : ''}
+                  {istUmrechenbar(zutat, zeile) ? '' : `\n${de.rezept.nichtUmrechenbar(zutat.name)}`}
                 </Text>
               </View>
             );

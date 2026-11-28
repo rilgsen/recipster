@@ -111,6 +111,8 @@ export const de = {
     kcal: (kcal: number) => `ca. ${kcal} kcal`,
     kcalName: 'kcal',
     zutatFehlt: (kennung: string) => `Eine Zutat gibt es nicht mehr im Katalog (${kennung}).`,
+    nichtUmrechenbar: (name: string) =>
+      `${name}: Diese Einheit kann die App nicht mehr umrechnen. Die Zutat fehlt deshalb auf der Einkaufsliste.`,
     nichtGefunden: 'Dieses Rezept gibt es nicht mehr.',
     zutaten: 'Zutaten',
     zubereitung: 'Zubereitung',
@@ -233,7 +235,8 @@ export const de = {
     unvollstaendig: 'Es fehlt noch ein Titel und mindestens eine Zutat oder ein Schritt.',
     mengeFehlt:
       'Bei mindestens einer Zutat fehlt die Menge. Trag eine Zahl ein, zum Beispiel 200, 1,5 oder 1/2, oder wähle „nach Geschmack“.',
-    portionenPruefen: 'Die Seite nennt keine eindeutige Portionszahl. Bitte trag sie selbst ein.',
+    portionenPruefen: 'Die Seite nennt keine eindeutige Portionszahl. Bitte prüfe sie.',
+    gekuerzt: 'Das Rezept ist sehr lang. Die App hat nicht alle Zeilen oder nicht den ganzen Text übernommen.',
     loeschen: 'Rezept löschen',
     loeschenFrage: 'Wirklich löschen? Das lässt sich nicht zurücknehmen.',
     loeschenJa: 'Ja, löschen',

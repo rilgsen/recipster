@@ -12,8 +12,10 @@ export type Rohrezept = {
   minuten: number;
   zutaten: string[];
   schritte: string[];
-  /** Die Seite nennt keine Portionszahl oder eine, die die App nicht abbilden kann. */
+  /** Die Seite nennt keine eindeutige Portionszahl oder eine, die die App nicht abbilden kann. */
   portionenUnsicher?: boolean;
+  /** Die Seite hat mehr Zeilen oder längere Texte, als die App übernimmt. */
+  gekuerzt?: boolean;
 };
 
 export type Importfehler = 'adresse' | 'netz' | 'seite' | 'zuGross' | 'keineDaten';
@@ -69,7 +71,7 @@ function istRezepttyp(typ: unknown): boolean {
 }
 
 function sammleRezepte(knoten: unknown, tiefe: number, liste: Record<string, unknown>[]): void {
-  if (!knoten || typeof knoten !== 'object' || tiefe > 6 || liste.length >= 10) {
+  if (!knoten || typeof knoten !== 'object' || tiefe > 6 || liste.length >= 50) {
     return;
   }
   if (Array.isArray(knoten)) {
@@ -168,26 +170,35 @@ function schritteAus(wert: unknown, tiefe = 0): string[] {
 
 const MAX_ZEILEN = 60;
 const MAX_TEXT = 600;
+const MAX_ZUTAT = 160;
 
 /** Macht aus schema.org/Recipe die Felder, die das Formular braucht. */
 export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
   const titel = reinerText(daten.name).slice(0, 120);
-  const zutaten = (Array.isArray(daten.recipeIngredient) ? daten.recipeIngredient : [])
+  const alleZutaten = (Array.isArray(daten.recipeIngredient) ? daten.recipeIngredient : [])
     .map(reinerText)
-    .filter(Boolean)
-    .slice(0, MAX_ZEILEN)
-    .map((zeile) => zeile.slice(0, 160));
-  const schritte = schritteAus(daten.recipeInstructions)
-    .slice(0, MAX_ZEILEN)
-    .map((text) => text.slice(0, MAX_TEXT));
+    .filter(Boolean);
+  const alleSchritte = schritteAus(daten.recipeInstructions);
+  const zutaten = alleZutaten.slice(0, MAX_ZEILEN).map((zeile) => zeile.slice(0, MAX_ZUTAT));
+  const schritte = alleSchritte.slice(0, MAX_ZEILEN).map((text) => text.slice(0, MAX_TEXT));
+  const gekuerzt =
+    alleZutaten.length > MAX_ZEILEN ||
+    alleSchritte.length > MAX_ZEILEN ||
+    alleZutaten.some((zeile) => zeile.length > MAX_ZUTAT) ||
+    alleSchritte.some((text) => text.length > MAX_TEXT);
   if (!titel || (zutaten.length === 0 && schritte.length === 0)) {
     return null;
   }
   const menge = Array.isArray(daten.recipeYield) ? daten.recipeYield[0] : daten.recipeYield;
-  const zahl = /\d+/.exec(String(menge ?? ''));
-  const genannt = zahl ? Number(zahl[0]) : 0;
+  const angabe = typeof menge === 'number' ? String(menge) : reinerText(menge);
+  // „1 Blech (12 Portionen)“: Es zählt die ausdrücklich als Portionen bezeichnete Zahl.
+  const benannt = /(\d+)\s*(?:portion|person|serving|stück|stueck)/i.exec(angabe);
+  const allein = /^\s*(\d+)\s*$/.exec(angabe);
+  const zahl = benannt ?? allein ?? /(\d+)/.exec(angabe);
+  const genannt = zahl ? Number(zahl[1]) : 0;
   // Die Portionsbasis der Seite bleibt erhalten. Sonst stimmen die Mengen je Portion nicht mehr.
-  const unsicher = genannt < 1 || genannt > MAX_REZEPTPORTIONEN;
+  // Unsicher ist alles, was nicht eindeutig Portionen nennt: Der Nutzer bestätigt die Zahl dann selbst.
+  const unsicher = genannt < 1 || genannt > MAX_REZEPTPORTIONEN || (!benannt && !allein);
   const minuten =
     minutenAusDauer(daten.totalTime) || minutenAusDauer(daten.cookTime) + minutenAusDauer(daten.prepTime);
   return {
@@ -197,6 +208,7 @@ export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
     zutaten,
     schritte,
     ...(unsicher ? { portionenUnsicher: true } : {}),
+    ...(gekuerzt ? { gekuerzt: true } : {}),
   };
 }
 
@@ -210,6 +222,10 @@ export type ZerlegteZeile = {
   gebinde?: string;
   /** Die Zeile nennt keine Einheit. „Stück“ ist dann nur eine Annahme. */
   einheitGeraten?: boolean;
+  /** Angaben in Klammern, zum Beispiel „vegan“ oder „100 g Füllmenge“. */
+  klammern?: string[];
+  /** Text nach dem ersten Komma, zum Beispiel „gewürfelt“. */
+  nachKomma?: string;
 };
 
 const BRUECHE: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
@@ -263,6 +279,22 @@ function leseZahl(text: string): { zahl: number; rest: string } | null {
 
 /** Zerlegt „1 große Dose stückige Tomaten (ca. 400 g), abgetropft“ in Menge, Einheit und Name (I2). */
 export function zerlegeZutat(zeile: string): ZerlegteZeile {
+  const zerlegt = zerlegeKern(zeile);
+  const klammern = [...zeile.matchAll(/\(([^)]*)\)/g)].map((fund) => fund[1].trim()).filter(Boolean);
+  const nachKomma = zeile
+    .replace(/\([^)]*\)/g, ' ')
+    .split(/,(?!\d)/)
+    .slice(1)
+    .join(',')
+    .trim();
+  return {
+    ...zerlegt,
+    ...(klammern.length > 0 ? { klammern } : {}),
+    ...(nachKomma ? { nachKomma } : {}),
+  };
+}
+
+function zerlegeKern(zeile: string): ZerlegteZeile {
   const text = zeile.trim();
   // Klammern und alles nach dem ersten Komma sind Zusätze, nicht der Name.
   const kern = text.replace(/\([^)]*\)/g, ' ').split(/,(?!\d)/)[0].replace(/\s+/g, ' ').trim();
@@ -322,6 +354,26 @@ function gebindePasst(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
   return !zerlegt.gebinde || normalisiere(zutat.stueck_name ?? '') === zerlegt.gebinde;
 }
 
+/** Wörter, die aus einer Zutat eine andere Ware machen. Stehen sie als Zusatz in der Zeile, wird nicht geraten. */
+const WARENMERKMALE =
+  /(?<![a-zäöüß])(vegan\w*|vegetarisch\w*|pflanzlich\w*|laktosefrei\w*|glutenfrei\w*|fettarm\w*|light|rot\w*|grün\w*|gelb\w*|weiß\w*|geräuchert\w*|getrocknet\w*|tk|tiefgekühlt\w*|dose|glas|ersatz)(?![a-zäöüß])/i;
+
+/**
+ * Zusätze der Zeile dürfen der Katalogzutat nicht widersprechen: Eine Angabe in Klammern muss
+ * genau so im Namen der Zutat stehen („Erbsen (TK)“). „Feta (vegan)“, „Pesto (rot)“ oder eine Dose
+ * mit eigener Füllmenge bleiben freier Text. Nach einem Komma sind Zubereitungshinweise wie
+ * „gewürfelt“ erlaubt, Warenmerkmale wie „vegan“ nicht.
+ */
+function zusaetzePassen(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
+  const imNamen = [...`${zutat.name} ${zutat.name_mehrzahl ?? ''}`.matchAll(/\(([^)]*)\)/g)].map((fund) =>
+    fund[1].trim().toLowerCase()
+  );
+  if ((zerlegt.klammern ?? []).some((angabe) => !imNamen.includes(angabe.toLowerCase()))) {
+    return false;
+  }
+  return !WARENMERKMALE.test(zerlegt.nachKomma ?? '');
+}
+
 /**
  * Menge und Einheit, die beim Zuordnen von Hand übernommen werden dürfen. Passt die Einheit der
  * Zeile nicht zur Zutat (zum Beispiel „1 cup“ zu einer Zutat in ml), wird nichts übernommen.
@@ -372,7 +424,7 @@ export type Vorschlag =
 export function schlageVor(zeile: string, katalog: readonly Zutat[]): Vorschlag {
   const zerlegt = zerlegeZutat(zeile);
   const zutat = ordneZu(zerlegt.name, katalog);
-  const menge = zutat ? mengeFuerZuordnung(zerlegt, zutat) : null;
+  const menge = zutat && zusaetzePassen(zerlegt, zutat) ? mengeFuerZuordnung(zerlegt, zutat) : null;
   if (!zutat || !menge) {
     return { art: 'frei', text: zerlegt.text };
   }

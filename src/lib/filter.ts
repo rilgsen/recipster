@@ -54,7 +54,8 @@ export function filtereRezepte(
     if (filter.mahlzeit && rezept.mahlzeit !== filter.mahlzeit) {
       return false;
     }
-    if (filter.maxMinuten !== undefined && rezept.minuten > filter.maxMinuten) {
+    // Ein Rezept ohne Kochzeit (0) ist nicht schnell, sondern unbekannt. Der Zeitfilter zeigt es nicht.
+    if (filter.maxMinuten !== undefined && (rezept.minuten <= 0 || rezept.minuten > filter.maxMinuten)) {
       return false;
     }
     if (filter.zutatIds?.length) {

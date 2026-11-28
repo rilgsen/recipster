@@ -22,8 +22,6 @@ import { neueId } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
 const ZEITRAEUME = [7, 14];
-/** Obere Grenze für „alle künftigen Planeinträge“. */
-const FERN = '9999-12-31';
 
 export default function Einkauf() {
   const router = useRouter();
@@ -50,28 +48,8 @@ export default function Einkauf() {
   const posten = mitHaken(berechnet, zustand.einkaufAbgehakt);
   const luecken = nichtBerechenbar({ plan: zustand.plan, rezeptNach, katalog, von: heute, bis });
   const gruppen = nachAbteilung(posten);
-  // Der Abschluss richtet sich nach den gespeicherten Haken, nicht nach dem gewählten Zeitraum.
-  const abschluss = useMemo(
-    () =>
-      planeAbschluss({
-        haken: zustand.einkaufAbgehakt,
-        posten: mitHaken(
-          berechneEinkaufsliste({
-            plan: zustand.plan,
-            rezeptNach,
-            katalog,
-            vorrat: zustand.vorrat,
-            von: heute,
-            bis: FERN,
-          }),
-          zustand.einkaufAbgehakt
-        ),
-        plan: zustand.plan,
-        rezeptNach,
-        katalog,
-      }),
-    [zustand.einkaufAbgehakt, zustand.plan, zustand.vorrat, rezeptNach, katalog, heute]
-  );
+  // Was auf der Liste offen ist, bleibt offen. Alle anderen Haken werden gebucht (E5).
+  const abschluss = planeAbschluss({ haken: zustand.einkaufAbgehakt, posten, plan: zustand.plan, rezeptNach, katalog });
   const handAbgehakt = zustand.einkaufHand.filter((e) => e.abgehakt).length;
   const inVorrat = abschluss.gekauft.length;
   const erledigt = inVorrat + abschluss.freiGekauft.length + handAbgehakt;

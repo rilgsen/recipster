@@ -6,6 +6,7 @@ import { Chip, Knopf } from '@/components/bausteine';
 import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
+import { beendeTimerVon } from '@/lib/kochtimer';
 import { aufgebrauchtVorschlag } from '@/lib/vorrat';
 import type { Planeintrag } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -22,7 +23,7 @@ type Props = {
 export function Gekochtblatt({ eintrag, onSchliessen, onFertig, neu }: Props) {
   const heute = useHeute();
   const { rezeptNach, katalog } = useDaten();
-  const { aktion } = useStore();
+  const { zustand, aktion } = useStore();
   const rezept = eintrag?.rezeptId ? rezeptNach.get(eintrag.rezeptId) : undefined;
   const vorschlag = rezept ? aufgebrauchtVorschlag(rezept, katalog) : [];
   const [geaendert, setGeaendert] = useState<Record<string, boolean>>({});
@@ -54,6 +55,10 @@ export function Gekochtblatt({ eintrag, onSchliessen, onFertig, neu }: Props) {
           if (eintrag) {
             if (neu) {
               aktion({ typ: 'planHinzu', eintrag });
+            }
+            if (eintrag.rezeptId) {
+              // Gilt für jeden Weg zu „Fertig gekocht“: Heute, Woche und Kochmodus.
+              beendeTimerVon(eintrag.rezeptId, zustand.timer);
             }
             aktion({
               typ: 'gekocht',
