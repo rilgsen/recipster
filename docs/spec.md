@@ -1,6 +1,6 @@
 # Spec: Recipster, erste Version
 
-Stand 28.11.2026, Fassung 2. Von Rasmus am 28.11.2026 zum Bau freigegeben („bau die volle Version“). Fassung 2 arbeitet die unabhängige Prüfung durch Gemini vom 28.11.2026 ein. Die Bewertung jedes Befunds steht in `docs/pruefungen/2026-11-28-gemini-spec.md`.
+Stand 28.11.2026, Fassung 3. Von Rasmus am 28.11.2026 zum Bau freigegeben („bau die volle Version“). Fassung 2 arbeitet die unabhängige Prüfung durch Gemini vom 28.11.2026 ein (`docs/pruefungen/2026-11-28-gemini-spec.md`). Fassung 3 arbeitet die zweite Prüfung durch Gemini und die Prüfung der Pull Requests 3 bis 13 durch Codex ein (`docs/pruefungen/2026-11-28-codex-gemini-pr3-13.md`).
 
 Die erste Version liefert Rezepte, Wochenplan, Einkaufsliste, Vorrat und Kochmodus für das iPhone, ohne Konto und ohne Server. „Recipster“ ist ein Arbeitstitel (Rasmus, 28.11.2026). Der endgültige Name wird vor dem Store entschieden, gemerkte Kandidaten sind „Leckr“ und „Crispee“.
 
@@ -36,18 +36,19 @@ Es gibt zwei getrennte Datenbestände. Diese Trennung ist die Grundlage für Upd
 
 | Tabelle | Wichtigste Felder | Bestand |
 | --- | --- | --- |
-| Zutat | Kennung, Name, Mehrzahl, Abteilung, Basiseinheit (g, ml oder Stück), Umrechnung je Einheit, Rundung bei Stück (ganz oder halb), Haltbarkeit in Tagen, „immer im Haus“ | mitgeliefert |
+| Zutat | Kennung, Name, Mehrzahl, Abteilung, Basiseinheit (g, ml oder Stück), Umrechnung je Einheit, Rundung bei Stück (ganz oder halb), Name eines Stücks (Zehe, Dose, Bund), Inhalt eines Stücks (zum Beispiel „400 g Füllmenge“), Haltbarkeit in Tagen, „immer im Haus“ | mitgeliefert |
 | Rezept | Kennung, Titel, Schwerpunkte, Ernährungsformen, Tags, Mahlzeit, Minuten, Portionen, Nährwerte, Quelle (mitgeliefert, importiert oder selbst angelegt), Quellenlink | mitgeliefert und eigene |
-| Rezeptzutat | Rezept, dann entweder Zutat, Menge und Einheit oder eine freie Zeile als Text (nur bei eigenen Rezepten) | zum Rezept |
+| Rezeptzutat | Rezept, dann entweder Zutat, Menge, Einheit und ein optionaler Zusatz (zum Beispiel „rot“) oder eine freie Zeile als Text (nur bei eigenen Rezepten) | zum Rezept |
 | Schritt | Rezept, Reihenfolge, Text, Timer in Sekunden, Tipp | zum Rezept |
-| Planeintrag | Kennung, Datum, Mahlzeit, Rezept oder Notiztext, Portionen, gekocht ja oder nein | Nutzer |
+| Planeintrag | Kennung, Datum, Mahlzeit (Frühstück, Mittagessen, Abendessen oder Snack), Rezept oder Notiztext, Portionen, gekocht ja oder nein, schon eingekaufte freie Zeilen (Stelle und Text) | Nutzer |
 | Haken | Zutat, abgehakte Menge in der Basiseinheit | Nutzer |
 | Eintrag von Hand | Kennung, Text, abgehakt | Nutzer |
 | Kaufzähler | Name, Anzahl der Einkäufe | Nutzer |
 | Vorratseintrag | Zutat, vorhanden ja oder nein, gekauft am | Nutzer |
 | Rezeptstatus | Rezept, „mag ich nicht“, zuletzt gekocht am | Nutzer |
-| Laufende Timer | Rezept, Schritt, Endzeit | Nutzer |
+| Laufende Timer | Rezept, Schritt, Endzeit, Startdauer, Kennung der geplanten Mitteilung | Nutzer |
 | Einstellungen | Personenzahl, Ernährungsformen, Kochfigur, Farbwelt | Nutzer |
+| Einmal-Hinweise | Startbildschirm gesehen, Hinweis zur Stummschaltung gesehen | Nutzer |
 
 Die Einkaufsliste selbst wird nicht gespeichert. Sie wird bei jeder Anzeige aus Plan, Vorrat und Haken berechnet. Gespeichert werden nur Haken, Einträge von Hand und der Kaufzähler.
 
@@ -59,11 +60,11 @@ Die Einkaufsliste selbst wird nicht gespeichert. Sie wird bei jeder Anzeige aus 
 
 **Vorbereitet für später, ohne es jetzt zu bauen**
 
-- Updates: Mitgelieferte Rezepte und Zutaten behalten ihre Kennung über alle Versionen. Weil sie Dateien sind und keine Zeilen in der Nutzerdatenbank, braucht ein Update keinen Abgleich. Verweist ein Planeintrag auf ein Rezept, das es nicht mehr gibt, bleibt der Eintrag stehen und wird als „nicht mehr verfügbar“ gezeigt.
+- Updates: Mitgelieferte Rezepte und Zutaten behalten ihre Kennung über alle Versionen, Zutaten auch ihre Basiseinheit. Ein Test hält Kennung und Basiseinheit jeder Zutat fest, eine Änderung braucht einen Umwandlungsschritt. Weil die Daten Dateien sind und keine Zeilen in der Nutzerdatenbank, braucht ein Update sonst keinen Abgleich. Verweist ein Planeintrag auf ein Rezept, das es nicht mehr gibt, bleibt der Eintrag stehen und wird als „nicht mehr verfügbar“ gezeigt. Verweist ein Rezept auf eine Zutat, die es nicht mehr gibt oder die sich nicht mehr umrechnen lässt, steht das am Rezept, im Kochmodus und auf der Einkaufsliste. Die Liste bricht deshalb nie ab.
 - Schemaänderungen: Die Nutzerdaten tragen eine Versionsnummer. Jede Änderung am Aufbau erhöht sie und bringt einen Umwandlungsschritt mit eigenem Test mit. Beim Laden bleibt alles Gültige erhalten, Ungültiges wird durch Startwerte ersetzt.
 - Zweite Sprache: Texte der Oberfläche liegen in einer Sprachdatei. Mitgelieferte Daten bekommen je Sprache eine eigene Datei mit denselben Kennungen. Nutzerdaten enthalten keine Katalogtexte.
 - Abgleich zwischen Geräten: Planeinträge, Einträge von Hand und eigene Rezepte haben zufällige, stabile Kennungen. Zeitstempel und Löschmarken kommen mit dem Schemaschritt, der den Abgleich einführt. Vorher gibt es keinen zweiten Bestand, mit dem etwas zusammenzuführen wäre.
-- Kauf: Jede Funktion fragt an genau einer Stelle im Code, ob sie benutzt werden darf (`src/lib/funktionen.ts`). In der ersten Version ist die Antwort immer ja.
+- Kauf: Es gibt genau eine Stelle im Code, die entscheidet, ob eine Funktion benutzt werden darf (`src/lib/funktionen.ts`). In der ersten Version ist die Antwort immer ja, und die Bildschirme fragen dort noch nicht nach. Die Abfrage wird mit dem Preismodell eingebaut, nicht vorher.
 
 ## 3 Regeln
 
@@ -71,10 +72,10 @@ Jede Regel hat eine Kennung, auf die sich die Tests beziehen.
 
 **Mengen und Portionen**
 
-- **M1** Jede Zutat hat eine Basiseinheit. Esslöffel, Teelöffel und Stück werden über den Katalog in die Basiseinheit umgerechnet, etwa ein Esslöffel Butter in Gramm.
-- **M2** Der Faktor ist Portionen geteilt durch die Portionen des Rezepts. Erlaubt sind 1 bis 12. Die Personenzahl aus den Einstellungen ist nur die Vorbelegung beim Öffnen eines Rezepts und beim Anlegen eines Planeintrags. Für alles, was aus dem Plan entsteht (Einkaufsliste, Kochen aus dem Plan), gelten die Portionen des Planeintrags.
+- **M1** Jede Zutat hat eine Basiseinheit. Esslöffel, Teelöffel und Stück werden über den Katalog in die Basiseinheit umgerechnet, etwa ein Esslöffel Butter in Gramm. Anzeige: Löffel in Vierteln und nie weniger als ein Viertel, Gramm und Milliliter ab 10 ohne Nachkommastelle, darunter mit einer. Eine Menge über null wird nie als 0 gezeigt. Der Einkauf rechnet bei Löffeln mit genau der Menge, die das Rezept zeigt.
+- **M2** Der Faktor ist Portionen geteilt durch die Portionen des Rezepts. Gekocht wird für 1 bis 12 Personen. Ein eigenes oder eingelesenes Rezept kann auf bis zu 48 Portionen ausgelegt sein, diese Basis bleibt erhalten. Die Personenzahl aus den Einstellungen ist nur die Vorbelegung beim Öffnen eines Rezepts und beim Anlegen eines Planeintrags. Für alles, was aus dem Plan entsteht (Einkaufsliste, Kochen aus dem Plan), gelten die Portionen des Planeintrags.
 - **M3** Stück wird je Kochvorgang aufgerundet, und zwar auf den Schritt aus dem Katalog: ganze Stück bei Ei, Knoblauchzehe oder Fischfilet, halbe Stück bei Zwiebel, Gurke, Avocado oder Zitrone. Die kleinste Menge ist ein Schritt.
-- **M4** „Prise“ wird nicht umgerechnet. Sie bleibt bei jeder Portionszahl gleich und hat auf der Einkaufsliste keine Menge. Salz und Pfeffer zum Abschmecken stehen als „nach Geschmack“ ohne Zahl in den Zutaten. Jedes Gewürz, das ein Schritt nennt, hat eine Zutatenzeile.
+- **M4** „Prise“ wird nicht umgerechnet. Sie bleibt bei jeder Portionszahl gleich und hat auf der Einkaufsliste keine Menge. Salz und Pfeffer zum Abschmecken stehen als „nach Geschmack“ ohne Zahl in den Zutaten. Jedes Gewürz, das ein Schritt nennt, hat eine Zutatenzeile. Schritte nennen keine festen Mengen oder Stückzahlen, weil sie bei anderer Portionszahl falsch wären. „Nach Geschmack“ lässt sich auch in eigenen Rezepten wählen.
 - **M5** Timer und Garzeiten ändern sich mit der Portionszahl nicht. Weicht die Portionszahl vom Rezept ab, steht das als Hinweis am Rezept.
 
 **Vorschläge im Wochenplan**
@@ -83,7 +84,7 @@ Ein Vorschlag wird je Tag und Mahlzeit gezogen, es gibt keinen Knopf „ganze Wo
 
 1. **W1** Harte Filter: gewählte Ernährungsformen (alle müssen passen), passende Mahlzeit, nicht „mag ich nicht“.
 2. **W2** Wiederholungssperre: kein Rezept, das zwischen 14 Tagen vor und 6 Tagen nach dem Zieltag geplant ist. Damit kommt in einer Woche nichts doppelt vor.
-3. **W3** Reihenfolge: zuerst Rezepte mit mehr vorhandenen Zutaten, dann kürzere Kochzeit, dann Titel.
+3. **W3** Reihenfolge: zuerst Rezepte mit mehr vorhandenen Zutaten, dann kürzere Kochzeit, dann Titel. „Vorhanden“ heißt dasselbe wie in E3, also auch „immer im Haus“. Jede Zutat zählt einmal. Freie Zeilen zählen nicht.
 4. **W4** Gibt es keinen Treffer, wird die Wiederholungssperre aufgehoben. Gibt es dann immer noch keinen, steht ein Hinweis mit dem Grund da. Die App zeigt nie eine leere Fläche ohne Erklärung.
 5. **W5** „Mag ich nicht“ lässt sich in den Einstellungen in einer Liste zurücknehmen.
 
@@ -92,10 +93,10 @@ Ein Vorschlag wird je Tag und Mahlzeit gezogen, es gibt keinen Knopf „ganze Wo
 - **E1** Zeitraum: von heute an 7 oder 14 Tage, umschaltbar, Vorgabe 7. Es zählen alle Planeinträge mit Rezept in diesem Zeitraum, die nicht als gekocht markiert sind. Notizen zählen nicht.
 - **E2** Je Zutat werden die Mengen zusammengezählt, die die Rezepte anzeigen, also nach M3. Stück wird in der Summe auf ganze Stück aufgerundet, weil man ganze Stück kauft. Drei Gerichte mit je einem aufgerundeten Ei ergeben drei Eier, drei mit je einer halben Zwiebel ergeben zwei Zwiebeln.
 - **E3** Zutaten, die als vorhanden gelten, erscheinen nicht. Vorhanden ist, was der Nutzer so markiert hat. Ohne Angabe des Nutzers gilt „immer im Haus“ aus dem Katalog.
-- **E4** Ein Haken merkt sich die Menge, die beim Abhaken auf der Liste stand. Steigt der Bedarf danach durch eine Planänderung, ist die Zutat wieder offen und zeigt nur die Differenz, mit dem Hinweis, wie viel schon abgehakt ist. Sinkt der Bedarf, bleibt der Haken. Einträge von Hand bleiben bei jeder Neuberechnung unverändert.
-- **E5** „Einkauf abschließen“ bucht alle abgehakten Zutaten als vorhanden in den Vorrat, setzt ihr Kaufdatum auf heute, erhöht den Kaufzähler um eins je Eintrag und entfernt die Haken und die abgehakten Einträge von Hand. Nur hier wird das Kaufdatum durch den Einkauf gesetzt.
-- **E6** „Häufig gekauft“ zeigt höchstens 8 Einträge mit den meisten Einkäufen, ab dem ersten Einkauf, ohne das, was schon auf der Liste steht.
-- **E7** Freie Zeilen aus eigenen Rezepten (I3) erscheinen als Text unter „Sonstiges“. Sie werden nicht zusammengezählt und nicht mit dem Vorrat abgeglichen.
+- **E4** Ein Haken merkt sich die Menge, die beim Abhaken auf der Liste stand. Steigt der Bedarf danach durch eine Planänderung, ist die Zutat wieder offen und zeigt nur die Differenz, mit dem Hinweis, wie viel schon abgehakt ist. Sinkt der Bedarf, bleibt der Haken. Einträge von Hand bleiben bei jeder Neuberechnung unverändert. Der Haken hängt an der Zutat, nicht am gewählten Zeitraum.
+- **E5** „Einkauf abschließen“ bucht alle abgehakten Zutaten als vorhanden in den Vorrat, setzt ihr Kaufdatum auf heute, erhöht den Kaufzähler um eins je Eintrag und entfernt die Haken und die abgehakten Einträge von Hand. Nur hier wird das Kaufdatum durch den Einkauf gesetzt. Es zählen alle gespeicherten Haken, auch die außerhalb des gerade gewählten Zeitraums. Ein Posten, der nach E4 wieder offen ist, wird nicht gebucht: Sein Haken bleibt, bis die Differenz abgehakt ist. Abgehakte freie Zeilen (E7) gelten danach als eingekauft und erscheinen für diesen Planeintrag nicht mehr. Einträge von Hand wandern nie in den Vorrat.
+- **E6** „Häufig gekauft“ zeigt höchstens 8 Einträge mit den meisten Einkäufen, ab dem ersten Einkauf, ohne das, was schon auf der Liste steht (berechnete Posten, freie Zeilen und Einträge von Hand). Ein Tipp darauf legt immer einen Eintrag von Hand an, auch wenn der Name einer Katalogzutat entspricht. Er wandert deshalb nicht in den Vorrat.
+- **E7** Freie Zeilen aus eigenen Rezepten (I3) erscheinen als Text unter „Sonstiges“. Sie werden nicht zusammengezählt und nicht mit dem Vorrat abgeglichen. Zwei gleichlautende Zeilen eines Rezepts haben getrennte Haken.
 
 **Vorrat**
 
@@ -106,17 +107,17 @@ Ein Vorschlag wird je Tag und Mahlzeit gezogen, es gibt keinen Knopf „ganze Wo
 **Kochmodus**
 
 - **K1** Der Bildschirm bleibt an, solange der Kochmodus offen ist.
-- **K2** Ein Timer speichert seine Endzeit, nicht die Restzeit. Mehrere Timer dürfen gleichzeitig laufen, höchstens einer je Schritt. Laufende Timer sind in jedem Schritt sichtbar.
-- **K3** Für jeden Timer wird eine lokale Mitteilung mit Ton zur Endzeit geplant. Sie kommt auch bei gesperrtem iPhone. Bei Stummschaltung oder einem Fokus kann sie lautlos bleiben, das sagt die App einmalig vor dem ersten Timer. Lehnt jemand Mitteilungen ab, steht das vor dem Start jedes Timers da, und der Timer läuft nur in der App.
+- **K2** Ein Timer speichert seine Endzeit, nicht die Restzeit. Mehrere Timer dürfen gleichzeitig laufen, höchstens einer je Schritt, auch bei doppeltem Tippen. Laufende Timer sind in jedem Schritt sichtbar. Sie laufen weiter, bis „Fertig gekocht“ bestätigt ist. Wird ein eigenes Rezept geändert oder gelöscht, enden seine Timer samt Mitteilungen.
+- **K3** Für jeden Timer wird eine lokale Mitteilung mit Ton zur Endzeit geplant. Sie kommt auch bei gesperrtem iPhone. Bei Stummschaltung oder einem Fokus kann sie lautlos bleiben, das sagt die App einmalig vor dem ersten Timer. Lehnt jemand Mitteilungen ab, steht das vor dem Start jedes Timers da, und der Timer läuft nur in der App. Die Erlaubnis wird bei jeder Rückkehr in die App und vor jedem Start neu gelesen. Ließ sich für einen laufenden Timer keine Mitteilung planen, steht das am Timer.
 - **K4** Der Tipp kommt immer von der gewählten Kochfigur. Die Texte sind für alle Figuren gleich.
 
 **Eigene Rezepte und Link-Import**
 
 - **I1** Import nur auf ausdrückliche Aktion, ein Link je Aktion, nur ins private Kochbuch auf dem Gerät, immer mit Quellenlink. Fremde Fotos werden nicht gespeichert. Es gibt keinen Server, der fremde Seiten abruft oder speichert.
-- **I2** Die App liest die strukturierten Rezeptdaten der Seite (schema.org/Recipe). Jede Zutatenzeile wird in Menge, Einheit und Name zerlegt und mit Name und Mehrzahl des Katalogs verglichen. Nur ein eindeutiger Treffer wird vorgeschlagen, es wird nicht geraten.
+- **I2** Die App liest die strukturierten Rezeptdaten der Seite (schema.org/Recipe). Jede Zutatenzeile wird in Menge, Einheit und Name zerlegt und mit Name und Mehrzahl des Katalogs verglichen. Vorgeschlagen wird nur, wenn der ganze Name genau eine Katalogzutat trifft und Gebinde und Einheit dazu passen. Es wird nicht geraten: „2 Dosen Tomaten“, „veganer Feta“ und „Hafermilch“ bleiben freie Zeilen. Beim Zuordnen von Hand wird eine Menge nur übernommen, wenn ihre Einheit zur Zutat passt. Die Portionszahl der Seite bleibt die Basis des Rezepts.
 - **I3** Vor dem Speichern sieht der Nutzer jede Zeile mit dem Vorschlag und kann die Zutat aus dem Katalog wählen, Menge und Einheit ändern oder die Zeile als freien Text behalten. Freie Zeilen stehen im Rezept wie im Original, werden nicht umgerechnet und folgen E7.
-- **I4** Findet die App keine strukturierten Rezeptdaten, ist die Adresse ungültig oder das iPhone offline, erscheint eine Meldung, die den Grund nennt und sagt, was der Nutzer tun kann. Es wird nichts gespeichert.
-- **I5** Ein eigenes Rezept lässt sich auch ohne Link von Hand anlegen, mit demselben Formular wie in I3. Eigene Rezepte lassen sich ändern und löschen.
+- **I4** Findet die App keine strukturierten Rezeptdaten, ist die Adresse ungültig, das iPhone offline, die Seite zu groß oder gibt die Seite das Rezept nicht heraus (zum Beispiel Fehler 403 oder 404), erscheint eine Meldung, die den Grund nennt und sagt, was der Nutzer tun kann. Es wird nichts gespeichert. Als Quelle gilt die Adresse, von der die Daten wirklich gelesen wurden, nicht der Inhalt des Eingabefelds.
+- **I5** Ein eigenes Rezept lässt sich auch ohne Link von Hand anlegen, mit demselben Formular wie in I3. Eigene Rezepte lassen sich ändern und löschen. Pflicht sind ein Titel und mindestens eine Zutat oder ein Schritt, dazu eine Menge an jeder zugeordneten Zutat außer bei „Prise“ und „nach Geschmack“. Mengen dürfen Brüche sein (1/2, ¼). Schwerpunkte, Tags, Nährwerte und Timer lassen sich in der ersten Version nicht eintragen. Ein gelöschtes Rezept bleibt im Plan als „nicht mehr verfügbar“ stehen.
 
 **Einordnung der Rezepte**
 
@@ -136,29 +137,29 @@ Jede Zeile ist ein Kriterium mit eigener Kennung für den zugehörigen Test. Die
 | S1-2 | 1 Grundgerüst | Farben und Schriften stimmen mit den Werten in `src/constants/theme.ts` überein, die aus den Tafeln App-Heute bis App-Kochmodus der Designfläche stammen. Der sichtbare App-Name steht nur in `app.json`. Ein Test prüft, dass Name und Schriftzug daraus abgeleitet werden. |
 | S1-3 | 1 Grundgerüst | Bei jedem Pull Request laufen Build, Lint, Typprüfung, Tests, `npm audit` (schlägt ab Stufe high fehl), Gitleaks (schlägt bei jedem Fund fehl) und CodeQL. Die Typprüfung erzeugt vorher die Routentypen, damit ein falsches Navigationsziel scheitert. |
 | S2-1 | 2 Rezepte | Alle mitgelieferten Rezepte erscheinen in der Liste und lassen sich öffnen. |
-| S2-2 | 2 Rezepte | Filter: Schwerpunkt (einer), Ernährungsform (mehrere, alle müssen passen), Mahlzeit (eine), Kochzeit (bis 20, bis 30 oder bis 45 Minuten), Suche in Titel, Zutaten und Tags. Verschiedene Filter gelten zusammen. Ohne Treffer steht ein Hinweis mit einem Knopf zum Zurücksetzen da. |
-| S2-3 | 2 Rezepte | Bei geänderter Portionszahl stimmen alle Mengen nach M1 bis M4: Eier bleiben ganze Stück, eine Zwiebel wird höchstens halbiert. |
+| S2-2 | 2 Rezepte | Filter: Schwerpunkt (einer), Ernährungsform (mehrere, alle müssen passen, vorbelegt aus den Einstellungen und bei deren Änderung nachgeführt), Mahlzeit (eine), Kochzeit (bis 20, bis 30 oder bis 45 Minuten), Suche in Titel, Zutaten (Einzahl und Mehrzahl), freien Zeilen und Tags. Verschiedene Filter gelten zusammen. Ohne Treffer steht ein Hinweis mit einem Knopf zum Zurücksetzen da. |
+| S2-3 | 2 Rezepte | Bei geänderter Portionszahl stimmen alle Mengen nach M1 bis M4: Eier bleiben ganze Stück, eine Zwiebel wird höchstens halbiert, Löffel stehen in Vierteln und nie als 0. Weicht die Portionszahl vom Rezept ab, steht der Hinweis aus M5 am Rezept. |
 | S2-4 | 2 Rezepte | „Mag ich nicht“ entfernt das Rezept aus Vorschlägen und lässt sich in den Einstellungen zurücknehmen. |
-| S2-5 | 2 Rezepte | Jedes mitgelieferte Rezept zeigt in der Liste und auf der Rezeptseite ein Bild. Fehlt das Bild, steht ein Platzhalter in der gewählten Farbwelt. Die Bilder liegen in der App und brauchen kein Netz. Eigene und importierte Rezepte haben kein Bild. |
+| S2-5 | 2 Rezepte | Jedes mitgelieferte Rezept zeigt in der Liste und auf der Rezeptseite ein Bild. Fehlt das Bild, steht ein Platzhalter in der gewählten Farbwelt. Die Bilder liegen in der App und brauchen kein Netz. Eigene und importierte Rezepte haben kein Bild und zeigen den Platzhalter. Kein Bild zeigt etwas, das der Ernährungsform des Rezepts widerspricht (zum Beispiel Käse bei vegan). An jedem Bild steht „Serviervorschlag, mit KI erzeugt“. |
 | S3-1 | 3 Wochenplan | Ein Tag kann mehrere Gerichte haben. Ein Gericht lässt sich auf einen anderen Tag verschieben. |
 | S3-2 | 3 Wochenplan | Vorschläge folgen W1 bis W4. |
 | S3-3 | 3 Wochenplan | Statt eines Rezepts lässt sich eine Notiz eintragen. |
-| S3-4 | 3 Wochenplan | Die Portionen eines Planeintrags lassen sich abweichend von den Einstellungen ändern. Die Einkaufsliste rechnet mit den Portionen des Eintrags (M2). |
+| S3-4 | 3 Wochenplan | Die Portionen eines Planeintrags lassen sich abweichend von den Einstellungen ändern. Die Einkaufsliste rechnet mit den Portionen des Eintrags (M2). Wer das Rezept aus dem Plan öffnet, sieht und kocht es mit diesen Portionen, und „Fertig gekocht“ gilt für diesen Planeintrag. |
 | S4-1 | 4 Einkauf | Die Liste folgt E1 bis E3 und ist nach Abteilung sortiert. |
-| S4-2 | 4 Einkauf | Haken und eigene Einträge folgen E4: Nach einer Planerhöhung ist nur die Differenz offen. |
+| S4-2 | 4 Einkauf | Haken und eigene Einträge folgen E4: Nach einer Planerhöhung ist nur die Differenz offen und bleibt es auch nach „Einkauf abschließen“. |
 | S4-3 | 4 Einkauf | „Einkauf abschließen“ folgt E5, „Häufig gekauft“ folgt E6. |
 | S4-4 | 4 Einkauf | „Fertig gekocht“ am Planeintrag und „Bald aufbrauchen“ folgen V2 und V3. |
 | S5-1 | 5 Kochmodus | Schritte lassen sich vor und zurück blättern, der Bildschirm bleibt an. Am Ende steht „Fertig gekocht“ nach V2. |
-| S5-2 | 5 Kochmodus | Ein Timer meldet sich bei gesperrtem iPhone höchstens 5 Sekunden nach seiner Endzeit. Nach Schließen und Öffnen der App stimmt die Restzeit auf 1 Sekunde. |
+| S5-2 | 5 Kochmodus | Ein Timer meldet sich bei gesperrtem iPhone zur Endzeit. Richtwert sind höchstens 5 Sekunden danach, gemessen von Hand am Gerät ohne Stromsparmodus. iOS garantiert den Zeitpunkt nicht. Nach Schließen und Öffnen der App stimmt die Restzeit auf 1 Sekunde, das prüft ein Test über die gespeicherte Endzeit. |
 | S5-3 | 5 Kochmodus | Zwei Timer aus verschiedenen Schritten laufen gleichzeitig und melden sich einzeln (K2). Die Hinweise aus K3 erscheinen. |
 | S6-1 | 6 Koch-Auswahl | Beim ersten Start lässt sich eine von sechs Figuren mit Farbwelt wählen. Ohne Auswahl gilt der Kürbis. Der Hinweis zu Allergenen steht auf diesem Bildschirm. |
 | S6-2 | 6 Koch-Auswahl | Die Auswahl ändert Farben, Logo-Figur und Tippgeber sofort und bleibt nach Neustart erhalten. |
 | S7-1 | 7 Eigene Rezepte | Ein Link auf eine Seite mit strukturierten Rezeptdaten führt zum Prüfbildschirm nach I2 und I3. Nach dem Speichern steht das Rezept mit Quellenlink im Kochbuch. |
-| S7-2 | 7 Eigene Rezepte | Für jeden der drei Fälle aus I4 erscheint die festgelegte Meldung, und nichts wird gespeichert. |
+| S7-2 | 7 Eigene Rezepte | Für jeden der fünf Fälle aus I4 erscheint die festgelegte Meldung, und nichts wird gespeichert. Tests stellen die Antworten der Seite nach. |
 | S7-3 | 7 Eigene Rezepte | Ein Rezept lässt sich von Hand anlegen, ändern und löschen (I5). |
 | S7-4 | 7 Eigene Rezepte | Zugeordnete Zutaten eines eigenen Rezepts erscheinen summiert auf der Einkaufsliste, freie Zeilen nach E7. |
 | S8-1 | Übergreifend | Bis zur größten normalen Schriftstufe von iOS (ohne die Bedienungshilfen-Stufen) ist kein Text abgeschnitten oder überlagert. Text hat einen Kontrast von mindestens 4,5 zu 1, große Überschriften mindestens 3 zu 1. Die Farbwerte prüft ein Test. |
-| S8-2 | Übergreifend | Ein Test lädt gespeicherte Nutzerdaten mit einem anderen Rezeptbestand: Plan, Vorrat und eigene Rezepte sind unverändert. |
+| S8-2 | Übergreifend | Ein Test lädt gespeicherte Nutzerdaten mit einem anderen Rezeptbestand und mit einem geänderten Zutatenkatalog: Plan, Vorrat, Haken und eigene Rezepte sind unverändert, die Einkaufsliste rechnet weiter. Ein Lesefehler beim Start überschreibt nichts: Die App fragt, statt mit leeren Daten weiterzumachen. |
 
 ## 5 Annahmen und offene Punkte
 
@@ -182,8 +183,10 @@ Jede Zeile ist ein Kriterium mit eigener Kennung für den zugehörigen Test. Die
 - Rechtliche Prüfung des Link-Imports, vor allem der Übernahme fremder Zubereitungstexte in ein bezahltes Produkt.
 - Schrift des Schriftzugs. Gebaut ist Fredoka, das Konzept lässt die Wahl offen.
 - Rechte an den erzeugten Figuren: Nutzungsbedingungen des Bildgenerators prüfen, die Hauptfigur als Marke anmelden.
-- Rezeptbilder: Sie sind mit der Gemini API erzeugt (bezahlte Variante). Laut den Bedingungen der Gemini API, gelesen am 28.11.2026, beansprucht Google kein Eigentum an erzeugten Inhalten, kann Ähnliches aber auch für andere erzeugen, und stellt für erzeugte Inhalte nicht frei. Zum Vertrieb im App Store sagt die Seite nichts. Vor dem Store: ein Hinweis in der App, dass die Rezeptbilder mit KI erzeugt sind und Serviervorschläge zeigen, und ein kurzer Blick eines Anwalts.
+- Snack: Die Mahlzeit gibt es für Planeinträge, Notizen und eigene Rezepte. Mitgelieferte Snack-Rezepte fehlen noch und kommen mit einem Rezeptpaket. Auch vegane Rezepte gibt es erst drei.
+- Seiten für Datenschutz und Hilfe. Platzhalter ohne Funktion stehen nicht mehr in den Einstellungen.
+- Rezeptbilder: Sie sind mit der Gemini API erzeugt (bezahlte Variante). Laut den Bedingungen der Gemini API, gelesen am 28.11.2026, beansprucht Google kein Eigentum an erzeugten Inhalten, kann Ähnliches aber auch für andere erzeugen, und stellt für erzeugte Inhalte nicht frei. Zum Vertrieb im App Store sagt die Seite nichts. Der Hinweis „Serviervorschlag, mit KI erzeugt“ steht seit Fassung 3 an jedem Rezeptbild und in den Einstellungen. Vor dem Store: ein kurzer Blick eines Anwalts, auch auf die Kennzeichnungspflichten für KI-Bilder.
 - Datenschutzerklärung, Anbieterangaben.
 - Rezeptbestand: mindestens 20 Rezepte je Mahlzeit für jede Ernährungsform und für Keto, damit die Wiederholungssperre W2 im Alltag nicht ständig aufgehoben wird. Heute sind es weniger, die Regel W4 fängt das ab.
 
-**Prüfstand dieser Spec:** Fassung 1 wurde am 28.11.2026 von Gemini unabhängig geprüft (Urteil: nicht baureif, 5 Blocker). Fassung 2 ist die Überarbeitung durch Claude und bisher nur eigengeprüft. Eine zweite unabhängige Prüfung der Fassung 2 steht aus.
+**Prüfstand dieser Spec:** Fassung 1 wurde am 28.11.2026 von Gemini unabhängig geprüft (Urteil: nicht baureif, 5 Blocker). Fassung 2 wurde am selben Tag von Gemini erneut geprüft (Urteil: baureif mit Auflagen). Fassung 3 arbeitet diese Auflagen ein und ist bisher nur eigengeprüft.
