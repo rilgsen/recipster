@@ -46,6 +46,8 @@
     "lint": "expo lint",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit",
     "test": "jest",
+    "bildliste": "node scripts/bildliste.mjs",
+    "bilder": "node scripts/bilder-erzeugen.mjs",
     "check": "npm run lint && npm run typecheck && npm test",
     "build:check": "expo export --platform ios --output-dir dist"
   },

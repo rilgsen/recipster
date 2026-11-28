@@ -139,6 +139,7 @@ Jede Zeile ist ein Kriterium mit eigener Kennung für den zugehörigen Test. Die
 | S2-2 | 2 Rezepte | Filter: Schwerpunkt (einer), Ernährungsform (mehrere, alle müssen passen), Mahlzeit (eine), Kochzeit (bis 20, bis 30 oder bis 45 Minuten), Suche in Titel, Zutaten und Tags. Verschiedene Filter gelten zusammen. Ohne Treffer steht ein Hinweis mit einem Knopf zum Zurücksetzen da. |
 | S2-3 | 2 Rezepte | Bei geänderter Portionszahl stimmen alle Mengen nach M1 bis M4: Eier bleiben ganze Stück, eine Zwiebel wird höchstens halbiert. |
 | S2-4 | 2 Rezepte | „Mag ich nicht“ entfernt das Rezept aus Vorschlägen und lässt sich in den Einstellungen zurücknehmen. |
+| S2-5 | 2 Rezepte | Jedes mitgelieferte Rezept zeigt in der Liste und auf der Rezeptseite ein Bild. Fehlt das Bild, steht ein Platzhalter in der gewählten Farbwelt. Die Bilder liegen in der App und brauchen kein Netz. Eigene und importierte Rezepte haben kein Bild. |
 | S3-1 | 3 Wochenplan | Ein Tag kann mehrere Gerichte haben. Ein Gericht lässt sich auf einen anderen Tag verschieben. |
 | S3-2 | 3 Wochenplan | Vorschläge folgen W1 bis W4. |
 | S3-3 | 3 Wochenplan | Statt eines Rezepts lässt sich eine Notiz eintragen. |
