@@ -18,7 +18,6 @@ import {
 } from '@/lib/import';
 import { ohneMenge, type Rezepteinheit, type Zutat } from '@/lib/katalog';
 import { formatiereZahl, MAX_REZEPTPORTIONEN, MIN_PERSONEN } from '@/lib/mengen';
-import { beendeTimerVon } from '@/lib/kochtimer';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from '@/lib/rezepte';
 import { EIGEN_PRAEFIX, neueId, pruefeEigenesRezept } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -148,10 +147,6 @@ export default function Eigenes() {
     );
   };
 
-  // Laufende Timer hängen an den alten Schritten. Ihre Mitteilungen dürfen nicht übrig bleiben,
-  // auch nicht die eines Starts, der gerade noch geplant wird.
-  const verwerfeTimer = (rezeptId: string) => beendeTimerVon(rezeptId, zustand.timer);
-
   const speichern = () => {
     const rezept = pruefeEigenesRezept({
       id: vorhanden?.id ?? `${EIGEN_PRAEFIX}${neueId()}`,
@@ -178,7 +173,6 @@ export default function Eigenes() {
     if (!rezept || ohneZahl) {
       return;
     }
-    verwerfeTimer(rezept.id);
     aktion({ typ: 'eigenesRezeptSpeichern', rezept });
     router.back();
   };
@@ -421,7 +415,6 @@ export default function Eigenes() {
               titel={de.eigenes.loeschenJa}
               art="warnung"
               onPress={() => {
-                verwerfeTimer(vorhanden.id);
                 aktion({ typ: 'eigenesRezeptLoeschen', id: vorhanden.id });
                 router.dismissTo('/rezepte');
               }}

@@ -1,6 +1,6 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Karte, Knopf } from '@/components/bausteine';
@@ -11,6 +11,7 @@ import { useFarben } from '@/hooks/use-farben';
 import { useHeute } from '@/hooks/use-heute';
 import { useJetzt } from '@/hooks/use-jetzt';
 import { de } from '@/i18n/de';
+import { type Zutat } from '@/lib/katalog';
 import {
   begrenzePersonen,
   formatiereMenge,
@@ -19,17 +20,9 @@ import {
   portionsfaktor,
   zutatName,
 } from '@/lib/mengen';
-import { holeErlaubnis, planeMitteilung, storniereMitteilung, type Erlaubnis } from '@/lib/mitteilungen';
-import {
-  einmalGleichzeitig,
-  endzeit,
-  formatiereRest,
-  istGestartet,
-  merkeStart,
-  restSekunden,
-  startmarke,
-  vergissStart,
-} from '@/lib/timer';
+import { holeErlaubnis, type Erlaubnis } from '@/lib/mitteilungen';
+import { type Rezept } from '@/lib/rezepte';
+import { anzeigeRest, endzeit, formatiereRest, neueTimerId, restSekunden } from '@/lib/timer';
 import { neueId, type Kochtimer, type Planeintrag } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
@@ -38,9 +31,19 @@ function endeAbJetzt(sekunden: number): number {
   return endzeit(Date.now(), sekunden);
 }
 
+/** Hält den Bildschirm an (K1). Steht nur dort, wo wirklich gekocht wird, nicht auf einer Fehlermeldung. */
+function Wachhalten() {
+  useKeepAwake();
+  return null;
+}
+
+/** Ohne Mitteilung läuft ein Timer nur in der App. Das steht an jeder Stelle, die ihn zeigt (K3). */
+function ohneMitteilung(timer: Kochtimer, erlaubnis: Erlaubnis | null): boolean {
+  return timer.mitteilung === 'keine' || erlaubnis === 'nein' || erlaubnis === 'nichtVerfuegbar';
+}
+
 /** Kochmodus: ein Schritt je Bildschirm, Timer, Tipp vom Koch (Spec Abschnitt 3, K1 bis K4). */
 export default function Kochen() {
-  useKeepAwake();
   const router = useRouter();
   const { id, plan, personen: personenText } = useLocalSearchParams<{ id: string; plan?: string; personen?: string }>();
   const { rezeptNach, katalog } = useDaten();
@@ -49,14 +52,32 @@ export default function Kochen() {
   const heute = useHeute();
   const [index, setIndex] = useState(0);
   const [zutatenOffen, setZutatenOffen] = useState(false);
-  const [erlaubnis, setErlaubnis] = useState<Erlaubnis | null>(null);
+  const [erlaubnis, setErlaubnisRoh] = useState<Erlaubnis | null>(null);
+  // Die Erlaubnis kam gerade zurück. Der Hinweis dazu steht, bis ein Timer startet (K3).
+  const [wiederAn, setWiederAn] = useState(false);
   const [abschluss, setAbschluss] = useState<Planeintrag | null>(null);
+
+  // Der zuletzt angezeigte Stand. Ein Wechsel von „nein“ auf „ja“ bekommt einen eigenen Hinweis.
+  const angezeigt = useRef<Erlaubnis | null>(null);
+  const setErlaubnis = (neu: Erlaubnis) => {
+    const alt = angezeigt.current;
+    angezeigt.current = neu;
+    setErlaubnisRoh(neu);
+    if (alt !== null && alt !== 'ja' && neu === 'ja') {
+      setWiederAn(true);
+    } else if (neu !== 'ja') {
+      setWiederAn(false);
+    }
+  };
 
   const rezept = rezeptNach.get(id);
   // Ein Planeintrag zählt nur, wenn er zu diesem Rezept gehört. Sonst würde ein falscher Link ein anderes Gericht abschließen.
-  const planeintrag = plan ? zustand.plan.find((e) => e.id === plan && e.rezeptId === id) : undefined;
+  const passend = plan ? zustand.plan.find((e) => e.id === plan && e.rezeptId === id) : undefined;
+  // Ein schon gekochter Eintrag wird nicht ein zweites Mal abgeschlossen. Wer ihn erneut kocht, kocht ein
+  // neues Mal mit seinen Portionen, wie beim Weg über die Rezeptseite (M2, V2).
+  const planeintrag = passend && !passend.gekocht ? passend : undefined;
   const personen = begrenzePersonen(
-    planeintrag?.portionen ?? (personenText ? Number(personenText) : zustand.einstellungen.personen)
+    passend?.portionen ?? (personenText ? Number(personenText) : zustand.einstellungen.personen)
   );
   const meineTimer = zustand.timer.filter((t) => t.rezeptId === id);
   // Der Takt läuft immer, damit ein frisch gestarteter Timer nicht mit einer alten Zeit rechnet.
@@ -88,77 +109,18 @@ export default function Kochen() {
     };
   }, [startGesehen]);
 
-  if (!rezept || rezept.schritte.length === 0) {
+  if (!rezept) {
     return (
       <View style={styles.seite}>
         <Stack.Screen options={{ title: '' }} />
         <View style={styles.inhalt}>
-          <Text style={styles.text}>{rezept ? de.kochen.ohneSchritte : de.rezept.nichtGefunden}</Text>
+          <Text style={styles.text}>{de.rezept.nichtGefunden}</Text>
         </View>
       </View>
     );
   }
 
-  const anzahl = rezept.schritte.length;
-  const schritt = rezept.schritte[Math.min(index, anzahl - 1)];
-  const letzter = index >= anzahl - 1;
-  const faktor = portionsfaktor(personen, rezept.portionen);
-  const timerHier = meineTimer.find((t) => t.schritt === index);
-  // Alle anderen laufenden Timer, auch die anderer Rezepte: Wer zwei Gerichte kocht, sieht beide.
-  const andereTimer = zustand.timer.filter((t) => t !== timerHier).sort((a, b) => a.endeMs - b.endeMs);
-
-  const starteTimer = (sekunden: number) => {
-    const schrittIndex = index;
-    const vorher = erlaubnis;
-    if (istGestartet(rezept.id, schrittIndex)) {
-      // Der Timer ist gerade gestartet, der Bildschirm zeigt ihn nur noch nicht.
-      return;
-    }
-    // Ein zweiter Tipp, während die Mitteilung noch geplant wird, tut nichts.
-    einmalGleichzeitig(`${rezept.id}:${schrittIndex}`, async () => {
-      const marke = startmarke(rezept.id);
-      // Vor jedem Start neu fragen: Die Erlaubnis kann sich inzwischen geändert haben.
-      const stand = await holeErlaubnis();
-      setErlaubnis(stand);
-      const stummHinweisFaellig = stand === 'ja' && !zustand.gesehen.stummHinweis;
-      if (stand !== vorher && (stand !== 'ja' || stummHinweisFaellig)) {
-        // Der Hinweis zum neuen Stand stand noch nicht auf dem Bildschirm: erst zeigen.
-        // Der Timer startet beim nächsten Tipp.
-        return;
-      }
-      const endeMs = endeAbJetzt(sekunden);
-      const mitteilungId =
-        stand === 'ja'
-          ? await planeMitteilung(de.kochen.mitteilungTitel(rezept.titel), de.kochen.mitteilungText(schrittIndex + 1), endeMs)
-          : undefined;
-      if (startmarke(rezept.id) !== marke) {
-        // Inzwischen ist das Gericht fertig, geändert oder gelöscht. Die verspätete Mitteilung wird storniert.
-        storniereMitteilung(mitteilungId);
-        return;
-      }
-      // Sofort eintragen, noch bevor der Bildschirm neu zeichnet: gegen einen zweiten Start und für den Abschluss.
-      merkeStart(rezept.id, schrittIndex, mitteilungId);
-      aktion({
-        typ: 'timerStart',
-        timer: { rezeptId: rezept.id, schritt: schrittIndex, endeMs, dauer: sekunden, ...(mitteilungId ? { mitteilungId } : {}) },
-      });
-      // Der Hinweis gilt erst als gesehen, wenn er wirklich auf dem Bildschirm stand.
-      if (stummHinweisFaellig) {
-        aktion({ typ: 'stummHinweisGesehen' });
-      }
-    });
-  };
-
-  const stoppeTimer = (timer: Kochtimer) => {
-    const gemerkt = vergissStart(timer.rezeptId, timer.schritt);
-    storniereMitteilung(timer.mitteilungId);
-    if (gemerkt !== timer.mitteilungId) {
-      storniereMitteilung(gemerkt);
-    }
-    aktion({ typ: 'timerStopp', rezeptId: timer.rezeptId, schritt: timer.schritt });
-  };
-
-  // Die Timer laufen weiter, bis „Fertig gekocht“ bestätigt ist. Wer das Blatt schließt, kocht weiter.
+  // Timer laufen weiter, bis „Fertig gekocht“ bestätigt ist. Wer das Blatt schließt, kocht weiter.
   const fertig = () => {
     setAbschluss(
       planeintrag ?? {
@@ -171,9 +133,85 @@ export default function Kochen() {
       }
     );
   };
+  const blatt = (
+    <Gekochtblatt
+      eintrag={abschluss}
+      neu={!planeintrag}
+      onSchliessen={() => setAbschluss(null)}
+      onFertig={() => router.back()}
+    />
+  );
+  const zutatenliste = <Zutatenliste rezept={rezept} katalog={katalog} personen={personen} />;
+
+  if (rezept.schritte.length === 0) {
+    // Ohne Schritte gibt es nichts zu blättern. Zutaten und Abschluss stehen direkt da (V2).
+    return (
+      <View style={styles.seite}>
+        <Wachhalten />
+        <Stack.Screen options={{ title: rezept.titel }} />
+        <ScrollView contentContainerStyle={styles.inhalt}>
+          <Text style={styles.text}>{de.kochen.ohneSchritte}</Text>
+          {zutatenliste}
+        </ScrollView>
+        <View style={styles.leiste}>
+          <Knopf titel={de.gekocht.knopf} style={styles.halb} onPress={fertig} />
+        </View>
+        {blatt}
+      </View>
+    );
+  }
+
+  const anzahl = rezept.schritte.length;
+  const schritt = rezept.schritte[Math.min(index, anzahl - 1)];
+  const letzter = index >= anzahl - 1;
+  const timerHier = meineTimer.find((t) => t.schritt === index);
+  // Alle anderen laufenden Timer, auch die anderer Rezepte: Wer zwei Gerichte kocht, sieht beide.
+  const andereTimer = zustand.timer.filter((t) => t !== timerHier).sort((a, b) => a.endeMs - b.endeMs);
+  const figurName = de.koch.figuren[farben.figur];
+
+  const starteTimer = async (sekunden: number) => {
+    const schrittIndex = index;
+    const gezeigt = erlaubnis;
+    // Beginnt vor dem Warten auf die Erlaubnis. Endet der Kochvorgang inzwischen, verwirft der Zustand den Start (K2).
+    const runde = zustand.kochrunde[rezept.id] ?? 0;
+    // Vor jedem Start neu fragen: Die Erlaubnis kann sich inzwischen geändert haben.
+    const stand = await holeErlaubnis();
+    setErlaubnis(stand);
+    if (stand !== gezeigt) {
+      // Der Hinweis zum neuen Stand stand noch nicht auf dem Bildschirm: erst zeigen.
+      // Der Timer startet beim nächsten Tipp. Das gilt in beide Richtungen.
+      return;
+    }
+    // Ein zweiter Tipp auf denselben Schritt kommt im Zustand an und wird dort verworfen.
+    aktion({
+      typ: 'timerStart',
+      runde,
+      timer: {
+        id: neueTimerId(),
+        rezeptId: rezept.id,
+        schritt: schrittIndex,
+        ...(planeintrag ? { planId: planeintrag.id } : {}),
+        endeMs: endeAbJetzt(sekunden),
+        dauer: sekunden,
+        // Die Mitteilung plant der Abgleich unter der Kennung des Timers, erst nachdem der Timer im Zustand steht.
+        mitteilung: stand === 'ja' ? 'offen' : 'keine',
+      },
+    });
+    setWiederAn(false);
+    // Der Hinweis stand auf dem Bildschirm, denn die Erlaubnis war schon vor dem Tipp „ja“.
+    if (stand === 'ja' && !zustand.gesehen.stummHinweis) {
+      aktion({ typ: 'stummHinweisGesehen' });
+    }
+  };
+
+  const stoppeTimer = (timer: Kochtimer) => {
+    // Die Mitteilung storniert der Abgleich, sobald der Timer aus dem Zustand ist.
+    aktion({ typ: 'timerStopp', id: timer.id });
+  };
 
   return (
     <View style={styles.seite}>
+      <Wachhalten />
       <Stack.Screen options={{ title: rezept.titel }} />
       <ScrollView contentContainerStyle={styles.inhalt}>
         <Text style={[styles.zaehler, { color: farben.primaer }]} accessibilityRole="header">
@@ -188,6 +226,11 @@ export default function Kochen() {
           ))}
         </View>
 
+        {index === 0 && personen !== rezept.portionen ? (
+          // M5: Wer direkt mit anderen Portionen kocht, erfährt es vor dem ersten Schritt, nicht erst bei den Zutaten.
+          <Text style={styles.hinweis}>{de.kochen.portionenHinweis(personen)}</Text>
+        ) : null}
+
         <Text style={styles.schritt}>{schritt.text}</Text>
 
         {schritt.timer_sekunden ? (
@@ -196,14 +239,12 @@ export default function Kochen() {
               <>
                 <Text style={[styles.uhr, { color: farben.primaer }]} accessibilityLiveRegion="polite">
                   {restSekunden(timerHier.endeMs, jetzt) > 0
-                    ? formatiereRest(
-                        Math.min(timerHier.dauer ?? Number.POSITIVE_INFINITY, restSekunden(timerHier.endeMs, jetzt))
-                      )
+                    ? formatiereRest(anzeigeRest(timerHier, jetzt))
                     : de.kochen.timerFertig}
                 </Text>
-                {timerHier.mitteilungId && erlaubnis !== 'nein' ? null : (
+                {ohneMitteilung(timerHier, erlaubnis) ? (
                   <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>
-                )}
+                ) : null}
                 <Knopf titel={de.kochen.timerStopp} art="neben" onPress={() => stoppeTimer(timerHier)} />
               </>
             ) : (
@@ -212,6 +253,7 @@ export default function Kochen() {
                 {erlaubnis === 'nichtVerfuegbar' ? (
                   <Text style={styles.hinweis}>{de.kochen.ohneMitteilungHier}</Text>
                 ) : null}
+                {erlaubnis === 'ja' && wiederAn ? <Text style={styles.hinweis}>{de.kochen.mitteilungWiederAn}</Text> : null}
                 {erlaubnis === 'ja' && !zustand.gesehen.stummHinweis ? (
                   <Text style={styles.hinweis}>{de.kochen.stummHinweis}</Text>
                 ) : null}
@@ -229,9 +271,9 @@ export default function Kochen() {
           <Karte style={styles.block}>
             <Text style={[styles.klein, { color: farben.primaer }]}>{de.kochen.laufend}</Text>
             {andereTimer.map((timer) => {
-              const rest = restSekunden(timer.endeMs, jetzt);
+              const rest = anzeigeRest(timer, jetzt);
               return (
-                <View key={`${timer.rezeptId}:${timer.schritt}`} style={styles.timerzeile}>
+                <View key={timer.id} style={styles.timerzeile}>
                   <View style={styles.tippText}>
                     {timer.rezeptId === rezept.id ? null : (
                       <Text style={styles.hinweis}>{rezeptNach.get(timer.rezeptId)?.titel ?? ''}</Text>
@@ -241,9 +283,9 @@ export default function Kochen() {
                         ? de.kochen.timerSchritt(timer.schritt + 1, formatiereRest(rest))
                         : de.kochen.timerSchrittFertig(timer.schritt + 1)}
                     </Text>
-                    {timer.mitteilungId && erlaubnis !== 'nein' ? null : (
+                    {ohneMitteilung(timer, erlaubnis) ? (
                       <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>
-                    )}
+                    ) : null}
                   </View>
                   <Knopf titel={de.kochen.timerStopp} art="neben" onPress={() => stoppeTimer(timer)} />
                 </View>
@@ -256,7 +298,8 @@ export default function Kochen() {
           <View style={[styles.tipp, { backgroundColor: farben.ton }]}>
             <Kochfigur style={styles.koch} />
             <View style={styles.tippText}>
-              <Text style={[styles.klein, { color: farben.primaer }]}>{de.kochen.tipp}</Text>
+              {/* K4: Der Tipp kommt von der gewählten Figur, auch für VoiceOver. */}
+              <Text style={[styles.klein, { color: farben.primaer }]}>{de.kochen.tipp(figurName)}</Text>
               <Text style={styles.text}>{schritt.tipp}</Text>
             </View>
           </View>
@@ -267,36 +310,7 @@ export default function Kochen() {
           art="neben"
           onPress={() => setZutatenOffen((offen) => !offen)}
         />
-        {zutatenOffen ? (
-          <Karte style={styles.block}>
-            <Text style={styles.hinweis}>{de.kochen.portionenHinweis(personen)}</Text>
-            {rezept.zutaten.map((zeile, i) => {
-              const zutat = katalog.get(zeile.zutat_id);
-              if (!zutat) {
-                return (
-                  <Text key={`${zeile.zutat_id}-${i}`} style={styles.hinweis}>
-                    {de.rezept.zutatFehlt(zeile.zutat_id)}
-                  </Text>
-                );
-              }
-              const menge = mengeImRezept(zutat, zeile, faktor);
-              return (
-                <Text key={`${zeile.zutat_id}-${i}`} style={styles.text}>
-                  {zeile.einheit === 'nach Geschmack'
-                    ? `${zutat.name}, ${formatiereMenge(zutat, menge, zeile.einheit)}`
-                    : `${formatiereMenge(zutat, menge, zeile.einheit)} ${zutatName(zutat, menge, zeile.einheit)}`}
-                  {zeile.zusatz ? ` (${zeile.zusatz})` : ''}
-                  {istUmrechenbar(zutat, zeile) ? '' : `\n${de.rezept.nichtUmrechenbar(zutat.name)}`}
-                </Text>
-              );
-            })}
-            {(rezept.freie_zutaten ?? []).map((text, i) => (
-              <Text key={`${i}-${text}`} style={styles.text}>
-                {text}
-              </Text>
-            ))}
-          </Karte>
-        ) : null}
+        {zutatenOffen ? zutatenliste : null}
       </ScrollView>
 
       <View style={styles.leiste}>
@@ -318,13 +332,50 @@ export default function Kochen() {
         )}
       </View>
 
-      <Gekochtblatt
-        eintrag={abschluss}
-        neu={!planeintrag}
-        onSchliessen={() => setAbschluss(null)}
-        onFertig={() => router.back()}
-      />
+      {blatt}
     </View>
+  );
+}
+
+function Zutatenliste({
+  rezept,
+  katalog,
+  personen,
+}: {
+  rezept: Rezept;
+  katalog: ReadonlyMap<string, Zutat>;
+  personen: number;
+}) {
+  const faktor = portionsfaktor(personen, rezept.portionen);
+  return (
+    <Karte style={styles.block}>
+      <Text style={styles.hinweis}>{de.kochen.portionenHinweis(personen)}</Text>
+      {rezept.zutaten.map((zeile, i) => {
+        const zutat = katalog.get(zeile.zutat_id);
+        if (!zutat) {
+          return (
+            <Text key={`${zeile.zutat_id}-${i}`} style={styles.hinweis}>
+              {de.rezept.zutatFehlt(zeile.zutat_id)}
+            </Text>
+          );
+        }
+        const menge = mengeImRezept(zutat, zeile, faktor);
+        return (
+          <Text key={`${zeile.zutat_id}-${i}`} style={styles.text}>
+            {zeile.einheit === 'nach Geschmack'
+              ? `${zutat.name}, ${formatiereMenge(zutat, menge, zeile.einheit)}`
+              : `${formatiereMenge(zutat, menge, zeile.einheit)} ${zutatName(zutat, menge, zeile.einheit)}`}
+            {zeile.zusatz ? ` (${zeile.zusatz})` : ''}
+            {istUmrechenbar(zutat, zeile) ? '' : `\n${de.rezept.nichtUmrechenbar(zutat.name)}`}
+          </Text>
+        );
+      })}
+      {(rezept.freie_zutaten ?? []).map((text, i) => (
+        <Text key={`${i}-${text}`} style={styles.text}>
+          {text}
+        </Text>
+      ))}
+    </Karte>
   );
 }
 
