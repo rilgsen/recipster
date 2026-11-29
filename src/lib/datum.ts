@@ -11,6 +11,14 @@ export function alsTag(datum: Date): Tag {
   return `${datum.getFullYear()}-${zwei(datum.getMonth() + 1)}-${zwei(datum.getDate())}`;
 }
 
+/**
+ * Prüft, ob ein Wert ein echter Kalendertag im Format JJJJ-MM-TT ist. „2026-02-30“ passt zum Format,
+ * würde von `alsDatum` aber still in den März verschoben. Deshalb zählt nur, was unverändert zurückkommt.
+ */
+export function istTag(wert: unknown): wert is Tag {
+  return typeof wert === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(wert) && alsTag(alsDatum(wert)) === wert;
+}
+
 export function alsDatum(tag: Tag): Date {
   const [jahr, monat, tagImMonat] = tag.split('-').map(Number);
   return new Date(jahr, monat - 1, tagImMonat, 12, 0, 0, 0);

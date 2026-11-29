@@ -36,10 +36,22 @@ export const de = {
   },
   ladefehler: {
     titel: 'Deine Daten konnten nicht geladen werden',
-    text: 'Plan, Vorrat und eigene Rezepte sind noch gespeichert, ließen sich aber gerade nicht lesen. Es wurde nichts überschrieben.',
+    /** Je Grund aus docs/spec.md §2 „Laden“ ein eigener Text. */
+    text: {
+      lesen:
+        'Plan, Vorrat und eigene Rezepte sind noch gespeichert, ließen sich aber gerade nicht lesen. Es wurde nichts überschrieben.',
+      format:
+        'Die gespeicherten Daten haben eine Form, die diese App nicht kennt. Vielleicht sind sie beschädigt. Es wurde nichts überschrieben.',
+      neuer:
+        'Deine Daten stammen aus einer neueren Version der App. Aktualisiere die App, dann ist alles wieder da. Es wurde nichts überschrieben.',
+    },
     neuLaden: 'Erneut laden',
     leerBeginnen: 'Leer beginnen',
-    leerHinweis: '„Leer beginnen“ ersetzt die gespeicherten Daten. Das lässt sich nicht rückgängig machen.',
+    leerHinweis:
+      '„Leer beginnen“ ersetzt die gespeicherten Daten. Die App legt vorher eine Kopie auf dem Gerät ab, kann sie in dieser Version aber nicht wieder einlesen.',
+    sicherungFehlt:
+      'Die alten Daten ließen sich nicht sichern. Wenn du trotzdem leer beginnst, sind sie endgültig weg.',
+    leerOhneSicherung: 'Trotzdem leer beginnen',
   },
   speicherfehler: {
     titel: 'Nicht gespeichert',

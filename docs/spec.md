@@ -61,7 +61,22 @@ Die Einkaufsliste selbst wird nicht gespeichert. Sie wird bei jeder Anzeige aus 
 **Vorbereitet für später, ohne es jetzt zu bauen**
 
 - Updates: Mitgelieferte Rezepte und Zutaten behalten ihre Kennung über alle Versionen, Zutaten auch ihre Basiseinheit. Ein Test hält Kennung und Basiseinheit jeder Zutat fest, eine Änderung braucht einen Umwandlungsschritt. Weil die Daten Dateien sind und keine Zeilen in der Nutzerdatenbank, braucht ein Update sonst keinen Abgleich. Verweist ein Planeintrag auf ein Rezept, das es nicht mehr gibt, bleibt der Eintrag stehen und wird als „nicht mehr verfügbar“ gezeigt. Verweist ein Rezept auf eine Zutat, die es nicht mehr gibt oder die sich nicht mehr umrechnen lässt, steht das am Rezept, im Kochmodus und auf der Einkaufsliste. Die Liste bricht deshalb nie ab.
-- Schemaänderungen: Die Nutzerdaten tragen eine Versionsnummer. Jede Änderung am Aufbau erhöht sie und bringt einen Umwandlungsschritt mit eigenem Test mit. Beim Laden bleibt alles Gültige erhalten, Ungültiges wird durch Startwerte ersetzt.
+- Schemaänderungen: Die Nutzerdaten tragen zwei Nummern. `version` ist das Grundformat und ändert sich nur, wenn eine ältere App die Daten gar nicht mehr verstehen kann. `datenstand` zählt die Umwandlungsschritte innerhalb dieses Formats. Jede Änderung am Aufbau erhöht `datenstand` und bringt einen Umwandlungsschritt mit eigenem Test mit. Wie geladen wird, regelt der folgende Abschnitt.
+
+**Laden der Nutzerdaten**
+
+Beim Start wird in zwei Stufen geladen. Die erste Stufe entscheidet, ob die Daten überhaupt verwendet werden dürfen. Die zweite heilt einzelne Einträge.
+
+| Fall | Beispiel | Was passiert |
+| --- | --- | --- |
+| Nichts gespeichert | erster Start | Die App beginnt mit Startwerten und speichert sie. |
+| Lesefehler | Der Speicher liefert den Text nicht. | Ladefehler, Grund „lesen“ |
+| Unlesbarer Text | kein gültiges JSON | Ladefehler, Grund „format“ |
+| Falsche Grundform | Die Wurzel ist kein Objekt (zum Beispiel eine Liste), `version` fehlt oder ist unbekannt, `datenstand` ist keine ganze Zahl ab 1, oder eine vorhandene Tabelle hat den falschen Grundtyp (zum Beispiel der Plan ist keine Liste). | Ladefehler, Grund „format“ |
+| Neuere Daten | `version` oder `datenstand` ist höher, als die App kennt. | Ladefehler, Grund „neuer“. Der Text bittet, die App zu aktualisieren. |
+| Kaputter Eintrag in gültiger Grundform | ein Planeintrag ohne Datum, ein Kaufdatum 2026-02-30, zwei Einträge mit derselben Kennung | Der Eintrag fällt weg, bei Kennungen bleibt der erste. Ein kaputtes Einzelfeld bekommt seinen Startwert (zum Beispiel ein ungültiges Kaufdatum: Der Vorrat bleibt, das Datum fällt weg). Eine fehlende Tabelle beginnt leer. |
+
+Bei einem Ladefehler wird nichts geschrieben. Statt der App steht ein Bildschirm mit dem Grund, „Erneut laden“ und „Leer beginnen“. Vor „Leer beginnen“ sichert die App die Rohdaten unter einem eigenen Schlüssel. Scheitert diese Sicherung, sagt der Bildschirm das, und erst ein zweiter Tipp auf „Trotzdem leer beginnen“ ersetzt die Daten. Hat die zweite Stufe etwas verworfen oder umgewandelt, sichert die App ebenfalls die Rohdaten, bevor sie den geheilten Stand speichert. Es gibt immer nur die jüngste Sicherung, und die erste Version liest sie nicht wieder ein. Gültige Daten übersteht das Laden unverändert. Ein Kalendertag gilt nur, wenn es ihn gibt.
 - Zweite Sprache: Texte der Oberfläche liegen in einer Sprachdatei. Mitgelieferte Daten bekommen je Sprache eine eigene Datei mit denselben Kennungen. Nutzerdaten enthalten keine Katalogtexte.
 - Abgleich zwischen Geräten: Planeinträge, Einträge von Hand und eigene Rezepte haben zufällige, stabile Kennungen. Zeitstempel und Löschmarken kommen mit dem Schemaschritt, der den Abgleich einführt. Vorher gibt es keinen zweiten Bestand, mit dem etwas zusammenzuführen wäre.
 - Kauf: Es gibt genau eine Stelle im Code, die entscheidet, ob eine Funktion benutzt werden darf (`src/lib/funktionen.ts`). In der ersten Version ist die Antwort immer ja, und die Bildschirme fragen dort noch nicht nach. Die Abfrage wird mit dem Preismodell eingebaut, nicht vorher.
@@ -159,7 +174,7 @@ Jede Zeile ist ein Kriterium mit eigener Kennung für den zugehörigen Test. Die
 | S7-3 | 7 Eigene Rezepte | Ein Rezept lässt sich von Hand anlegen, ändern und löschen (I5). |
 | S7-4 | 7 Eigene Rezepte | Zugeordnete Zutaten eines eigenen Rezepts erscheinen summiert auf der Einkaufsliste, freie Zeilen nach E7. |
 | S8-1 | Übergreifend | Bis zur größten normalen Schriftstufe von iOS (ohne die Bedienungshilfen-Stufen) ist kein Text abgeschnitten oder überlagert. Text hat einen Kontrast von mindestens 4,5 zu 1, große Überschriften mindestens 3 zu 1. Die Farbwerte prüft ein Test. |
-| S8-2 | Übergreifend | Ein Test lädt gespeicherte Nutzerdaten mit einem anderen Rezeptbestand und mit einem geänderten Zutatenkatalog: Plan, Vorrat, Haken und eigene Rezepte sind unverändert, die Einkaufsliste rechnet weiter. Ein Lesefehler beim Start überschreibt nichts: Die App fragt, statt mit leeren Daten weiterzumachen. Scheitert das Speichern, steht das sichtbar über der App, mit einem Knopf für einen neuen Versuch. Kein Bildschirm erscheint, bevor die Daten geladen sind, und die Erstauswahl gilt für jeden Einstieg. |
+| S8-2 | Übergreifend | Ein Test lädt gespeicherte Nutzerdaten mit einem anderen Rezeptbestand und mit einem geänderten Zutatenkatalog: Plan, Vorrat, Haken und eigene Rezepte sind unverändert, die Einkaufsliste rechnet weiter. Ein Ladefehler nach §2 „Laden der Nutzerdaten“ überschreibt nichts: Die App nennt den Grund und fragt, statt mit leeren Daten weiterzumachen. Tests decken jede Zeile der Tabelle dort ab. Scheitert das Speichern, steht das sichtbar über der App, mit einem Knopf für einen neuen Versuch. Kein Bildschirm erscheint, bevor die Daten geladen sind, und die Erstauswahl gilt für jeden Einstieg. |
 
 ## 5 Annahmen und offene Punkte
 

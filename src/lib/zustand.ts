@@ -1,4 +1,4 @@
-import type { Tag } from './datum';
+import { istTag, type Tag } from './datum';
 import { begrenzePersonen, begrenzeRezeptportionen } from './mengen';
 import { REZEPTEINHEITEN, type Rezeptzutat } from './katalog';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
@@ -349,8 +349,75 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
 }
 
 /**
- * Macht aus gespeicherten Daten einen gültigen Zustand. Unbekanntes oder Kaputtes
- * wird durch Startwerte ersetzt, bekannte Teile bleiben erhalten.
+ * Grundtyp jeder gespeicherten Tabelle. Fehlt eine Tabelle, ist das kein Fehler (ältere Stände kannten
+ * sie noch nicht). Ist sie vorhanden, aber vom falschen Grundtyp, gilt der ganze Datensatz als unlesbar.
+ * Felder, die beim Laden ohnehin verworfen werden, stehen hier nicht.
+ */
+const GRUNDTYPEN: Record<string, 'objekt' | 'liste'> = {
+  einstellungen: 'objekt',
+  rezeptstatus: 'objekt',
+  plan: 'liste',
+  vorrat: 'objekt',
+  einkaufAbgehakt: 'objekt',
+  einkaufHakenBis: 'objekt',
+  einkaufHand: 'liste',
+  kaufzaehler: 'objekt',
+  timer: 'liste',
+  eigeneRezepte: 'liste',
+  gesehen: 'objekt',
+};
+
+/** Warum ein gespeicherter Datensatz nicht geladen werden darf. */
+export type Grundformfehler = 'format' | 'neuer';
+
+/**
+ * Erste Stufe beim Laden (docs/spec.md §2, „Laden“): Passt die Grundform nicht, wird nichts normalisiert
+ * und nichts geschrieben. Die App fragt dann den Nutzer. Liefert null, wenn die Grundform passt.
+ *
+ * - „neuer“: version oder datenstand sind höher als bekannt. Diese App würde unbekannte Felder beim
+ *   nächsten Speichern abschneiden.
+ * - „format“: Die Wurzel ist kein Objekt, version fehlt oder ist unbekannt, datenstand ist keine ganze Zahl
+ *   ab 1, oder eine vorhandene Tabelle hat den falschen Grundtyp.
+ */
+export function pruefeGrundform(roh: unknown): Grundformfehler | null {
+  if (!istObjekt(roh)) {
+    return 'format';
+  }
+  const daten = roh as Record<string, unknown>;
+  if (typeof daten.version === 'number' && Number.isInteger(daten.version) && daten.version > 1) {
+    return 'neuer';
+  }
+  if (daten.version !== 1) {
+    return 'format';
+  }
+  if (daten.datenstand !== undefined) {
+    if (typeof daten.datenstand !== 'number' || !Number.isInteger(daten.datenstand) || daten.datenstand < 1) {
+      return 'format';
+    }
+    if (daten.datenstand > DATENSTAND) {
+      return 'neuer';
+    }
+  }
+  for (const [feld, typ] of Object.entries(GRUNDTYPEN)) {
+    const wert = daten[feld];
+    if (wert === undefined) {
+      continue;
+    }
+    if (typ === 'liste' ? !Array.isArray(wert) : !istObjekt(wert)) {
+      return 'format';
+    }
+  }
+  return null;
+}
+
+function istObjekt(wert: unknown): wert is object {
+  return typeof wert === 'object' && wert !== null && !Array.isArray(wert);
+}
+
+/**
+ * Zweite Stufe beim Laden, nur nach bestandener `pruefeGrundform`: Macht aus gespeicherten Daten einen
+ * gültigen Zustand. Ein einzelner kaputter Eintrag fällt weg, ein kaputtes Einzelfeld bekommt seinen
+ * Startwert, alles Gültige bleibt erhalten. Fehlende Tabellen beginnen leer.
  */
 export function ausGespeichertem(roh: unknown): Zustand {
   return mitZeilenkennungen(leseGespeichertes(roh));
@@ -431,24 +498,25 @@ function leseGespeichertes(roh: unknown): Zustand {
     rezeptstatus: eintraege(daten.rezeptstatus, (wert): Rezeptstatus | null =>
       wert && typeof wert === 'object' && !Array.isArray(wert)
         ? {
-            ...((wert as Rezeptstatus).magIchNicht ? { magIchNicht: true } : {}),
-            ...(typeof (wert as Rezeptstatus).zuletztGekocht === 'string' &&
-            TAG_MUSTER.test((wert as Rezeptstatus).zuletztGekocht as string)
+            // Ein abgewähltes „Mag ich nicht“ bleibt als false stehen, damit gültige Daten unverändert durchgehen.
+            ...(typeof (wert as Rezeptstatus).magIchNicht === 'boolean'
+              ? { magIchNicht: (wert as Rezeptstatus).magIchNicht }
+              : {}),
+            ...(istTag((wert as Rezeptstatus).zuletztGekocht)
               ? { zuletztGekocht: (wert as Rezeptstatus).zuletztGekocht }
               : {}),
           }
         : null
     ),
     plan: Array.isArray(daten.plan)
-      ? daten.plan.map(pruefePlaneintrag).filter((e): e is Planeintrag => e !== null)
+      ? ersteJeKennung(daten.plan.map(pruefePlaneintrag).filter((e): e is Planeintrag => e !== null))
       : [],
     vorrat: eintraege(daten.vorrat, (wert): Vorratseintrag | null => {
       if (!wert || typeof wert !== 'object' || Array.isArray(wert)) {
         return null;
       }
       const eintrag = wert as Partial<Vorratseintrag>;
-      const gekauftAm =
-        typeof eintrag.gekauftAm === 'string' && TAG_MUSTER.test(eintrag.gekauftAm) ? eintrag.gekauftAm : undefined;
+      const gekauftAm = istTag(eintrag.gekauftAm) ? eintrag.gekauftAm : undefined;
       return { vorhanden: Boolean(eintrag.vorhanden), ...(gekauftAm ? { gekauftAm } : {}) };
     }),
     einkaufAbgehakt:
@@ -460,13 +528,13 @@ function leseGespeichertes(roh: unknown): Zustand {
             )
           )
         : {},
-    einkaufHakenBis: eintraege(daten.einkaufHakenBis, (wert) =>
-      typeof wert === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(wert) ? wert : null
-    ),
+    einkaufHakenBis: eintraege(daten.einkaufHakenBis, (wert) => (istTag(wert) ? wert : null)),
     einkaufHand: Array.isArray(daten.einkaufHand)
-      ? daten.einkaufHand
-          .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())
-          .map((e) => ({ id: e.id, text: e.text, abgehakt: Boolean(e.abgehakt) }))
+      ? ersteJeKennung(
+          daten.einkaufHand
+            .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())
+            .map((e) => ({ id: e.id, text: e.text, abgehakt: Boolean(e.abgehakt) }))
+        )
       : [],
     kaufzaehler: eintraege(daten.kaufzaehler, (wert): { name: string; zahl: number } | null => {
       const eintrag = wert as { name?: unknown; zahl?: unknown } | null;
@@ -499,7 +567,7 @@ function leseGespeichertes(roh: unknown): Zustand {
           }))
       : [],
     eigeneRezepte: Array.isArray(daten.eigeneRezepte)
-      ? daten.eigeneRezepte.map(pruefeEigenesRezept).filter((r): r is Rezept => r !== null)
+      ? ersteJeKennung(daten.eigeneRezepte.map(pruefeEigenesRezept).filter((r): r is Rezept => r !== null))
       : [],
     gesehen:
       daten.gesehen && typeof daten.gesehen === 'object'
@@ -509,6 +577,15 @@ function leseGespeichertes(roh: unknown): Zustand {
           }
         : {},
   };
+}
+
+/**
+ * Behält je Kennung nur den ersten Eintrag. Zwei Einträge mit derselben Kennung würden sonst von
+ * jeder Aktion gemeinsam getroffen, zum Beispiel löscht „Entfernen“ dann zwei Gerichte.
+ */
+function ersteJeKennung<T extends { id: string }>(liste: T[]): T[] {
+  const gesehen = new Set<string>();
+  return liste.filter((e) => !gesehen.has(e.id) && Boolean(gesehen.add(e.id)));
 }
 
 /** Prüft eine gespeicherte Tabelle Eintrag für Eintrag. Kaputte Einträge fallen weg, der Rest bleibt. */
@@ -530,15 +607,13 @@ function gleicherTimer(a: { rezeptId: string; schritt: number }, b: { rezeptId: 
   return a.rezeptId === b.rezeptId && a.schritt === b.schritt;
 }
 
-const TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
-
 /** Liefert einen gültigen Planeintrag oder null. */
 export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
   if (!roh || typeof roh !== 'object') {
     return null;
   }
   const e = roh as Partial<Planeintrag>;
-  if (typeof e.id !== 'string' || typeof e.datum !== 'string' || !TAG_MUSTER.test(e.datum)) {
+  if (typeof e.id !== 'string' || !istTag(e.datum)) {
     return null;
   }
   if (!e.mahlzeit || !MAHLZEITEN.includes(e.mahlzeit)) {

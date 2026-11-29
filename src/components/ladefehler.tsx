@@ -1,11 +1,17 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { de } from '@/i18n/de';
+import type { Ladefehlergrund } from '@/store/speicher';
 
 type Props = {
+  grund: Ladefehlergrund;
+  /** Die Sicherung vor „Leer beginnen“ ist gescheitert. Dann braucht es einen zweiten, bewussten Tipp. */
+  sicherungFehlt: boolean;
   onNeuLaden: () => void;
   onLeerBeginnen: () => void;
+  onLeerOhneSicherung: () => void;
 };
 
 /**
@@ -13,31 +19,51 @@ type Props = {
  * Solange dieser Bildschirm steht, speichert die App nichts. Er nutzt bewusst keine Farbwelt,
  * weil die Auswahl zu den Daten gehört, die gerade fehlen.
  */
-export function Ladefehler({ onNeuLaden, onLeerBeginnen }: Props) {
+export function Ladefehler({ grund, sicherungFehlt, onNeuLaden, onLeerBeginnen, onLeerOhneSicherung }: Props) {
+  // Scrollbar, damit bei großer Systemschrift kein Knopf aus dem Bild rutscht (S8-1). SafeAreaView statt
+  // des Hooks, weil dieser Bildschirm auch ohne SafeAreaProvider darüber stehen kann.
   return (
-    <View style={styles.seite}>
-      <Text style={styles.titel} accessibilityRole="header">
-        {de.ladefehler.titel}
-      </Text>
-      <Text style={styles.text}>{de.ladefehler.text}</Text>
-      <Pressable onPress={onNeuLaden} accessibilityRole="button" style={[styles.knopf, styles.haupt]}>
-        <Text style={[styles.knopfText, styles.hauptText]}>{de.ladefehler.neuLaden}</Text>
-      </Pressable>
-      <Pressable onPress={onLeerBeginnen} accessibilityRole="button" style={styles.knopf}>
-        <Text style={[styles.knopfText, styles.warnText]}>{de.ladefehler.leerBeginnen}</Text>
-      </Pressable>
-      <Text style={styles.hinweis}>{de.ladefehler.leerHinweis}</Text>
-    </View>
+    <SafeAreaView style={styles.flaeche}>
+      <ScrollView contentContainerStyle={styles.seite}>
+        <Text style={styles.titel} accessibilityRole="header">
+          {de.ladefehler.titel}
+        </Text>
+        <Text style={styles.text}>{de.ladefehler.text[grund]}</Text>
+        <Pressable onPress={onNeuLaden} accessibilityRole="button" style={[styles.knopf, styles.haupt]}>
+          <Text style={[styles.knopfText, styles.hauptText]}>{de.ladefehler.neuLaden}</Text>
+        </Pressable>
+        {sicherungFehlt ? (
+          <>
+            <Text style={[styles.text, styles.warnText]} accessibilityRole="alert">
+              {de.ladefehler.sicherungFehlt}
+            </Text>
+            <Pressable onPress={onLeerOhneSicherung} accessibilityRole="button" style={styles.knopf}>
+              <Text style={[styles.knopfText, styles.warnText]}>{de.ladefehler.leerOhneSicherung}</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Pressable onPress={onLeerBeginnen} accessibilityRole="button" style={styles.knopf}>
+              <Text style={[styles.knopfText, styles.warnText]}>{de.ladefehler.leerBeginnen}</Text>
+            </Pressable>
+            <Text style={styles.hinweis}>{de.ladefehler.leerHinweis}</Text>
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  seite: {
+  flaeche: {
     flex: 1,
+    backgroundColor: Basis.hintergrund,
+  },
+  seite: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: Abstand.l,
     gap: Abstand.m,
-    backgroundColor: Basis.hintergrund,
   },
   titel: {
     fontFamily: Schrift.titel,
