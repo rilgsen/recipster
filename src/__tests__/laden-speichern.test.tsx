@@ -7,7 +7,7 @@ import { de } from '@/i18n/de';
 import { istTag } from '@/lib/datum';
 import { type Rezept } from '@/lib/rezepte';
 import { ausGespeichertem, pruefeGrundform, reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
-import { SICHERUNG } from '@/store/speicher';
+import { SICHERUNG, SICHERUNG_LEER } from '@/store/speicher';
 import { useStore, ZustandsAnbieter } from '@/store/store';
 
 /**
@@ -15,7 +15,7 @@ import { useStore, ZustandsAnbieter } from '@/store/store';
  * Regel: docs/spec.md §2 „Laden“ und docs/entscheidungen/0002-datenhaltung.md.
  */
 jest.mock('@react-native-async-storage/async-storage', () =>
-  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 
 jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: () => [true, null] }));
@@ -64,7 +64,7 @@ async function starte() {
   await render(
     <ZustandsAnbieter>
       <Probe />
-    </ZustandsAnbieter>,
+    </ZustandsAnbieter>
   );
 }
 
@@ -99,6 +99,7 @@ describe('Ladefehler statt Überschreiben (Codex Blocker B, Gemini H3)', () => {
     ['eine Zahl', '5'],
     ['ein Text', '"hallo"'],
     ['null', 'null'],
+    ['unlesbarer Text', '{kaputt'],
   ])('sperrt bei %s als Wurzel', async (_name, text) => {
     await erwarteLadefehler(text, de.ladefehler.text.format);
   });
@@ -135,6 +136,7 @@ describe('Ladefehler statt Überschreiben (Codex Blocker B, Gemini H3)', () => {
     (AsyncStorage.getItem as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error('nicht bereit')));
     await starte();
     await screen.findByText(de.ladefehler.text.lesen);
+    await new Promise((weiter) => setTimeout(weiter, 30));
     expect(setItem()).not.toHaveBeenCalled();
   });
 
@@ -142,10 +144,15 @@ describe('Ladefehler statt Überschreiben (Codex Blocker B, Gemini H3)', () => {
     const roh = JSON.stringify({ ...GESPEICHERT, version: 2 });
     await AsyncStorage.setItem(SCHLUESSEL, roh);
     await starte();
+    setItem().mockClear();
     await fireEvent.press(await screen.findByText(de.ladefehler.leerBeginnen));
     await screen.findByText('plan:0');
-    await waitFor(async () => expect(await AsyncStorage.getItem(SICHERUNG)).toBe(roh));
     await waitFor(async () => expect(JSON.parse((await AsyncStorage.getItem(SCHLUESSEL)) as string).plan).toEqual([]));
+    expect(await AsyncStorage.getItem(SICHERUNG_LEER)).toBe(roh);
+    // Reihenfolge: erst die Sicherung, dann der leere Stand.
+    const schluessel = setItem().mock.calls.map(([k]) => k);
+    expect(schluessel.indexOf(SICHERUNG_LEER)).toBeGreaterThanOrEqual(0);
+    expect(schluessel.indexOf(SICHERUNG_LEER)).toBeLessThan(schluessel.indexOf(SCHLUESSEL));
   });
 
   it('lässt die Wahl, wenn die Sicherung vor „Leer beginnen“ scheitert, und überschreibt dann nichts', async () => {
@@ -161,6 +168,49 @@ describe('Ladefehler statt Überschreiben (Codex Blocker B, Gemini H3)', () => {
     // Zweiter, bewusster Tipp: jetzt ohne Sicherung leer beginnen.
     await fireEvent.press(screen.getByText(de.ladefehler.leerOhneSicherung));
     await screen.findByText('plan:0');
+  });
+});
+
+describe('Sicherung und Knöpfe', () => {
+  it('sperrt „Erneut laden“, solange die Sicherung vor „Leer beginnen“ läuft', async () => {
+    const roh = JSON.stringify({ ...GESPEICHERT, version: 2 });
+    await AsyncStorage.setItem(SCHLUESSEL, roh);
+    await starte();
+    await screen.findByText(de.ladefehler.titel);
+    const echt = setItem().getMockImplementation() as (k: string, v: string) => Promise<void>;
+    let freigeben: () => void = () => {};
+    setItem().mockImplementationOnce(
+      (k: string, v: string) =>
+        new Promise<void>((fertig) => {
+          freigeben = () => void echt(k, v).then(fertig);
+        })
+    );
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    await fireEvent.press(screen.getByText(de.ladefehler.leerBeginnen));
+    const leseVorher = getItem.mock.calls.length;
+    await fireEvent.press(screen.getByText(de.ladefehler.neuLaden));
+    expect(getItem.mock.calls.length).toBe(leseVorher);
+    expect(screen.getByRole('button', { name: de.ladefehler.neuLaden })).toBeDisabled();
+    await act(async () => {
+      freigeben();
+    });
+    await screen.findByText('plan:0');
+  });
+
+  it('überschreibt beim Heilen nie die Sicherung von „Leer beginnen“', async () => {
+    const original = JSON.stringify({ ...GESPEICHERT, version: 2 });
+    await AsyncStorage.setItem(SCHLUESSEL, original);
+    await starte();
+    await fireEvent.press(await screen.findByText(de.ladefehler.leerBeginnen));
+    await screen.findByText('plan:0');
+    screen.unmount();
+    // Später: ein Stand mit kaputtem Eintrag wird geheilt.
+    const kaputt = JSON.stringify({ ...STARTZUSTAND, plan: [{ id: 'x' }] });
+    await AsyncStorage.setItem(SCHLUESSEL, kaputt);
+    await starte();
+    await screen.findByText('plan:0');
+    await waitFor(async () => expect(await AsyncStorage.getItem(SICHERUNG)).toBe(kaputt));
+    expect(await AsyncStorage.getItem(SICHERUNG_LEER)).toBe(original);
   });
 });
 
@@ -212,6 +262,11 @@ describe('pruefeGrundform', () => {
     expect(pruefeGrundform(alt)).toBeNull();
     // Fehlende Tabellen sind kein Fehler: Ältere Stände kannten sie noch nicht.
     expect(pruefeGrundform({ version: 1 })).toBeNull();
+    const nurVersion = ausGespeichertem({ version: 1 });
+    expect(nurVersion.plan).toEqual([]);
+    expect(nurVersion.vorrat).toEqual({});
+    expect(nurVersion.eigeneRezepte).toEqual([]);
+    expect(nurVersion.einstellungen).toEqual(STARTZUSTAND.einstellungen);
   });
 });
 
@@ -272,6 +327,31 @@ describe('Doppelte Kennungen beim Laden', () => {
   });
 });
 
+describe('Laden ist beim zweiten Mal ohne Wirkung', () => {
+  it.each([
+    [
+      'alter Datenstand mit gelöschtem eigenen Rezept',
+      {
+        version: 1,
+        datenstand: 1,
+        plan: [{ ...GESPEICHERT.plan[0], rezeptId: 'eigen-weg', freiErledigt: ['Schmand'] }],
+      },
+    ],
+    ['freiErledigt ohne Texte', { ...GESPEICHERT, plan: [{ ...GESPEICHERT.plan[0], freiErledigt: [1] }] }],
+    [
+      'kaputte Einträge überall',
+      {
+        ...GESPEICHERT,
+        vorrat: { a: 5, b: { vorhanden: true, gekauftAm: '2026-02-30' } },
+        einkaufHand: [null, { id: 'h', text: ' ' }],
+      },
+    ],
+  ])('%s', (_name, roh) => {
+    const einmal = JSON.parse(JSON.stringify(ausGespeichertem(roh)));
+    expect(JSON.parse(JSON.stringify(ausGespeichertem(einmal)))).toEqual(einmal);
+  });
+});
+
 describe('Gültige Daten übersteht das Laden unverändert', () => {
   it('ändert einen benutzten Zustand beim erneuten Laden nicht', () => {
     const schritte: Aktion[] = [
@@ -281,7 +361,10 @@ describe('Gültige Daten übersteht das Laden unverändert', () => {
       { typ: 'magIchNicht', rezeptId: 'b', aktiv: true },
       { typ: 'magIchNicht', rezeptId: 'b', aktiv: false },
       { typ: 'planHinzu', eintrag: GESPEICHERT.plan[0] },
-      { typ: 'planHinzu', eintrag: { id: 'n', datum: '2026-12-02', mahlzeit: 'Snack', notiz: 'Obst', portionen: 2, gekocht: false } },
+      {
+        typ: 'planHinzu',
+        eintrag: { id: 'n', datum: '2026-12-02', mahlzeit: 'Snack', notiz: 'Obst', portionen: 2, gekocht: false },
+      },
       { typ: 'einkaufHaken', zutatId: 'ei', aktiv: true, menge: 4, bis: '2026-12-07' },
       { typ: 'einkaufHaken', zutatId: 'salz', aktiv: true, menge: null, bis: '2026-12-07' },
       { typ: 'einkaufHandHinzu', id: 'h1', text: 'Kaffee' },
@@ -289,6 +372,32 @@ describe('Gültige Daten übersteht das Laden unverändert', () => {
       { typ: 'vorratSetzen', zutatId: 'milch', vorhanden: true, heute: '2026-11-29' },
       { typ: 'vorratSetzen', zutatId: 'butter', vorhanden: false },
       { typ: 'gekocht', planId: 'p1', heute: '2026-12-01', aufgebraucht: ['milch'] },
+      { typ: 'planVerschieben', id: 'n', datum: '2026-12-03', mahlzeit: 'Frühstück' },
+      { typ: 'planPortionen', id: 'n', portionen: 3 },
+      {
+        typ: 'timerStart',
+        timer: { rezeptId: 'eigen-x', schritt: 0, endeMs: 1_800_000_000_000, mitteilungId: 'm1', dauer: 600 },
+      },
+      { typ: 'timerStart', timer: { rezeptId: 'eigen-x', schritt: 1, endeMs: 1_800_000_000_000, dauer: 60 } },
+      { typ: 'timerStopp', rezeptId: 'eigen-x', schritt: 1 },
+      {
+        typ: 'planHinzu',
+        eintrag: {
+          id: 'e',
+          datum: '2026-12-04',
+          mahlzeit: 'Abendessen',
+          rezeptId: 'eigen-x',
+          portionen: 2,
+          gekocht: false,
+        },
+      },
+      {
+        typ: 'einkaufAbschliessen',
+        heute: '2026-11-30',
+        gekauft: [{ zutatId: 'ei', name: 'Eier' }],
+        freiGekauft: [{ planId: 'e', zeile: '0:1 Becher Schmand', text: '1 Becher Schmand' }],
+        behalten: ['salz'],
+      },
       { typ: 'eigenesRezeptSpeichern', rezept: { ...EIGENES } },
       { typ: 'kochwelt', id: 'avocado-1' },
       { typ: 'stummHinweisGesehen' },

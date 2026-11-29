@@ -36,6 +36,9 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const [geladen, setGeladen] = useState(false);
   const [ladefehler, setLadefehler] = useState<Ladefehlergrund | null>(null);
   const [sicherungFehlt, setSicherungFehlt] = useState(false);
+  /** Läuft die Sicherung vor „Leer beginnen“, sind die Knöpfe gesperrt. Sonst könnten sich Laden und Leeren überholen. */
+  const [sichertGerade, setSichertGerade] = useState(false);
+  const beschaeftigt = useRef(false);
   const [versuch, setVersuch] = useState(0);
 
   useEffect(() => {
@@ -77,6 +80,9 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const erneutSpeichern = useCallback(() => setSpeicherversuch((n) => n + 1), []);
 
   const neuLaden = useCallback(() => {
+    if (beschaeftigt.current) {
+      return;
+    }
     setLadefehler(null);
     setSicherungFehlt(false);
     setVersuch((n) => n + 1);
@@ -86,9 +92,19 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
    * Vorher werden die Rohdaten gesichert. Geht das nicht, fragt der Ladefehler-Bildschirm noch einmal.
    */
   const leerBeginnen = useCallback(async (ohneSicherung: boolean) => {
-    if (!ohneSicherung && !(await sichereRohdaten())) {
-      setSicherungFehlt(true);
+    if (beschaeftigt.current) {
       return;
+    }
+    if (!ohneSicherung) {
+      beschaeftigt.current = true;
+      setSichertGerade(true);
+      const gesichert = await sichereRohdaten();
+      beschaeftigt.current = false;
+      setSichertGerade(false);
+      if (!gesichert) {
+        setSicherungFehlt(true);
+        return;
+      }
     }
     aktion({ typ: 'geladen', zustand: STARTZUSTAND });
     setLadefehler(null);
@@ -102,9 +118,10 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
       <Ladefehler
         grund={ladefehler}
         sicherungFehlt={sicherungFehlt}
+        gesperrt={sichertGerade}
         onNeuLaden={neuLaden}
-        onLeerBeginnen={() => leerBeginnen(false)}
-        onLeerOhneSicherung={() => leerBeginnen(true)}
+        onLeerBeginnen={() => void leerBeginnen(false)}
+        onLeerOhneSicherung={() => void leerBeginnen(true)}
       />
     );
   }

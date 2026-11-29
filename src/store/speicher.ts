@@ -5,10 +5,12 @@ import { ausGespeichertem, pruefeGrundform, type Grundformfehler, type Zustand }
 /** Einzige Stelle, die weiß, wie der Zustand gespeichert wird (docs/entscheidungen/0002). */
 const SCHLUESSEL = 'recipster.zustand.v1';
 /**
- * Kopie der Rohdaten vor einem Überschreiben, das nicht ein gewöhnliches Speichern ist: bevor das Laden
- * kaputte Einträge verworfen hat und bevor „Leer beginnen“ alles ersetzt. Immer nur die jüngste Kopie.
+ * Kopien der Rohdaten vor einem Überschreiben, das kein gewöhnliches Speichern ist. Zwei getrennte Schlüssel,
+ * damit ein späteres Heilen nie die Kopie überschreibt, die vor „Leer beginnen“ entstand.
+ * Je Schlüssel gibt es nur die jüngste Kopie.
  */
 export const SICHERUNG = 'recipster.zustand.v1.sicherung';
+export const SICHERUNG_LEER = 'recipster.zustand.v1.sicherung-leer';
 
 /**
  * Warum nicht geladen werden konnte (docs/spec.md §2, „Laden“):
@@ -43,7 +45,7 @@ export async function ladeZustand(): Promise<Ladeergebnis> {
       // Das Laden hat etwas verworfen oder umgewandelt. Der Speichereffekt schreibt gleich den neuen Stand,
       // deshalb vorher die Rohdaten sichern. Scheitert das, wird trotzdem geladen: Verworfen wurden nur
       // Einträge, mit denen die App ohnehin nicht arbeiten kann.
-      await sichere(text);
+      await sichere(SICHERUNG, text);
     }
     return { art: 'ok', zustand };
   } catch {
@@ -56,15 +58,15 @@ export async function ladeZustand(): Promise<Ladeergebnis> {
 export async function sichereRohdaten(): Promise<boolean> {
   try {
     const text = await AsyncStorage.getItem(SCHLUESSEL);
-    return text === null ? true : await sichere(text);
+    return text === null ? true : await sichere(SICHERUNG_LEER, text);
   } catch {
     return false;
   }
 }
 
-async function sichere(text: string): Promise<boolean> {
+async function sichere(schluessel: string, text: string): Promise<boolean> {
   try {
-    await AsyncStorage.setItem(SICHERUNG, text);
+    await AsyncStorage.setItem(schluessel, text);
     return true;
   } catch {
     return false;

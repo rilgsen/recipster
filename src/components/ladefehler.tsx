@@ -9,6 +9,8 @@ type Props = {
   grund: Ladefehlergrund;
   /** Die Sicherung vor „Leer beginnen“ ist gescheitert. Dann braucht es einen zweiten, bewussten Tipp. */
   sicherungFehlt: boolean;
+  /** Während die Rohdaten gesichert werden, reagiert kein Knopf. */
+  gesperrt: boolean;
   onNeuLaden: () => void;
   onLeerBeginnen: () => void;
   onLeerOhneSicherung: () => void;
@@ -19,7 +21,14 @@ type Props = {
  * Solange dieser Bildschirm steht, speichert die App nichts. Er nutzt bewusst keine Farbwelt,
  * weil die Auswahl zu den Daten gehört, die gerade fehlen.
  */
-export function Ladefehler({ grund, sicherungFehlt, onNeuLaden, onLeerBeginnen, onLeerOhneSicherung }: Props) {
+export function Ladefehler({
+  grund,
+  sicherungFehlt,
+  gesperrt,
+  onNeuLaden,
+  onLeerBeginnen,
+  onLeerOhneSicherung,
+}: Props) {
   // Scrollbar, damit bei großer Systemschrift kein Knopf aus dem Bild rutscht (S8-1). SafeAreaView statt
   // des Hooks, weil dieser Bildschirm auch ohne SafeAreaProvider darüber stehen kann.
   return (
@@ -29,7 +38,12 @@ export function Ladefehler({ grund, sicherungFehlt, onNeuLaden, onLeerBeginnen, 
           {de.ladefehler.titel}
         </Text>
         <Text style={styles.text}>{de.ladefehler.text[grund]}</Text>
-        <Pressable onPress={onNeuLaden} accessibilityRole="button" style={[styles.knopf, styles.haupt]}>
+        <Pressable
+          onPress={onNeuLaden}
+          accessibilityRole="button"
+          disabled={gesperrt}
+          accessibilityState={{ disabled: gesperrt }}
+          style={[styles.knopf, styles.haupt]}>
           <Text style={[styles.knopfText, styles.hauptText]}>{de.ladefehler.neuLaden}</Text>
         </Pressable>
         {sicherungFehlt ? (
@@ -37,13 +51,23 @@ export function Ladefehler({ grund, sicherungFehlt, onNeuLaden, onLeerBeginnen, 
             <Text style={[styles.text, styles.warnText]} accessibilityRole="alert">
               {de.ladefehler.sicherungFehlt}
             </Text>
-            <Pressable onPress={onLeerOhneSicherung} accessibilityRole="button" style={styles.knopf}>
+            <Pressable
+              onPress={onLeerOhneSicherung}
+              accessibilityRole="button"
+              disabled={gesperrt}
+              accessibilityState={{ disabled: gesperrt }}
+              style={styles.knopf}>
               <Text style={[styles.knopfText, styles.warnText]}>{de.ladefehler.leerOhneSicherung}</Text>
             </Pressable>
           </>
         ) : (
           <>
-            <Pressable onPress={onLeerBeginnen} accessibilityRole="button" style={styles.knopf}>
+            <Pressable
+              onPress={onLeerBeginnen}
+              accessibilityRole="button"
+              disabled={gesperrt}
+              accessibilityState={{ disabled: gesperrt }}
+              style={styles.knopf}>
               <Text style={[styles.knopfText, styles.warnText]}>{de.ladefehler.leerBeginnen}</Text>
             </Pressable>
             <Text style={styles.hinweis}>{de.ladefehler.leerHinweis}</Text>

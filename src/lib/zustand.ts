@@ -353,7 +353,7 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
  * sie noch nicht). Ist sie vorhanden, aber vom falschen Grundtyp, gilt der ganze Datensatz als unlesbar.
  * Felder, die beim Laden ohnehin verworfen werden, stehen hier nicht.
  */
-const GRUNDTYPEN: Record<string, 'objekt' | 'liste'> = {
+const GRUNDTYPEN: Record<Exclude<keyof Zustand, 'version' | 'datenstand'>, 'objekt' | 'liste'> = {
   einstellungen: 'objekt',
   rezeptstatus: 'objekt',
   plan: 'liste',
@@ -452,7 +452,13 @@ function mitZeilenkennungen(zustand: Zustand): Zustand {
       return e;
     }
     const zeilen = zeilenVon(e.rezeptId);
-    return { ...e, freiErledigt: [...new Set(e.freiErledigt.flatMap((eintrag) => neu(eintrag, zeilen)))] };
+    const freiErledigt = [...new Set(e.freiErledigt.flatMap((eintrag) => neu(eintrag, zeilen)))];
+    // Eine leere Liste fällt weg, so wie beim Laden. Sonst wäre der Stand beim nächsten Laden wieder „geheilt“.
+    if (freiErledigt.length === 0) {
+      const { freiErledigt: _weg, ...ohne } = e;
+      return ohne;
+    }
+    return { ...e, freiErledigt };
   });
   const einkaufAbgehakt: Record<string, number | null> = {};
   for (const [schluessel, wert] of Object.entries(zustand.einkaufAbgehakt)) {
@@ -620,6 +626,10 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     return null;
   }
   const rezeptId = typeof e.rezeptId === 'string' && e.rezeptId ? e.rezeptId : undefined;
+  // Erst filtern, dann auf leer prüfen. Sonst bliebe aus [1] eine leere Liste stehen.
+  const freiErledigt = Array.isArray(e.freiErledigt)
+    ? e.freiErledigt.filter((t): t is string => typeof t === 'string')
+    : [];
   const notiz = typeof e.notiz === 'string' && e.notiz.trim() ? e.notiz.trim() : undefined;
   if (!rezeptId && !notiz) {
     return null;
@@ -631,9 +641,7 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     ...(rezeptId ? { rezeptId } : { notiz }),
     portionen: begrenzePersonen(typeof e.portionen === 'number' ? e.portionen : 2),
     gekocht: Boolean(e.gekocht),
-    ...(Array.isArray(e.freiErledigt) && e.freiErledigt.length > 0
-      ? { freiErledigt: e.freiErledigt.filter((t): t is string => typeof t === 'string') }
-      : {}),
+    ...(freiErledigt.length > 0 ? { freiErledigt } : {}),
   };
 }
 
