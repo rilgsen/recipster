@@ -208,15 +208,26 @@ const ZEICHEN: Record<string, string> = {
   '&emsp;': ' ',
 };
 
+/**
+ * Entfernt Tags, bis keine mehr übrig sind, auch verschachtelte wie „<scr<b>ipt>“. Entfernt werden nur
+ * echte Tags („<b>“, „</p>“, „<!-- -->“). „< 80 °C“ ist Text und bleibt stehen.
+ */
+function ohneTags(text: string): string {
+  let vorher: string;
+  let jetzt = text;
+  do {
+    vorher = jetzt;
+    jetzt = jetzt.replace(/<\/?(p|br|li|div|ul|ol|tr|td|h[1-6])\b[^>]*>/gi, ' ').replace(/<[a-zA-Z!/][^>]*>/g, '');
+  } while (jetzt !== vorher);
+  return jetzt;
+}
+
 /** Entfernt Tags und Zeichenkürzel. Das Ergebnis wird nur als Text angezeigt, nie als HTML. */
 export function reinerText(wert: unknown): string {
   if (typeof wert !== 'string') {
     return '';
   }
-  return wert
-    .replace(/<\/?(p|br|li|div|ul|ol|tr|td|h[1-6])\b[^>]*>/gi, ' ')
-    // Nur echte Tags („<b>“, „</p>“, „<!-- -->“). „< 80 °C“ ist Text und bleibt stehen.
-    .replace(/<[a-zA-Z!/][^>]*>/g, '')
+  return ohneTags(wert)
     .replace(/&[a-zA-Z#0-9]+;/g, (kuerzel) => {
       if (kuerzel in ZEICHEN) {
         return ZEICHEN[kuerzel];

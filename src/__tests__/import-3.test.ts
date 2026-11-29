@@ -361,3 +361,11 @@ describe('Befunde des unabhängigen Prüfers (Goldfish) zu diesem Stand', () => 
     expect(lesePortionen('2 Portionen')).toEqual({ portionen: 2, unsicher: false });
   });
 });
+
+describe('Tags aus Rezeptdaten (CodeQL-Befund an diesem Pull Request)', () => {
+  it('entfernt auch verschachtelte Tags vollständig', () => {
+    expect(reinerText('<scr<b>ipt>alert(1)</script>')).not.toMatch(/<script/i);
+    expect(reinerText('a<<b>b>c')).toBe('ac');
+    expect(reinerText('Ofen auf < 80 °C')).toBe('Ofen auf < 80 °C');
+  });
+});
