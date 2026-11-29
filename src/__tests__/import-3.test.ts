@@ -325,3 +325,39 @@ describe('Weitere Fälle derselben Art (eigene Suche)', () => {
     expect(lesePortionen('4 Personen à 300 g')).toEqual({ portionen: 4, unsicher: false });
   });
 });
+
+describe('Befunde des unabhängigen Prüfers (Goldfish) zu diesem Stand', () => {
+  it('ordnet eine Zeile ohne Zusatz keiner Katalogware mit Klammerzusatz zu', () => {
+    for (const zeile of [
+      '200 g Erbsen',
+      '2 TL Thymian',
+      '500 g Speisequark',
+      '200 g Mandeln',
+      '100 g Parmesan',
+      '200 g Garnelen',
+      '200 g Haferflocken',
+      '1 EL Pesto',
+    ]) {
+      expect(schlageVor(zeile, katalog).art).toBe('frei');
+    }
+    // Nennt die Zeile den Zusatz, passt sie.
+    expect(schlageVor('200 g Erbsen (TK)', katalog)).toMatchObject({ art: 'katalog', zutat: { id: 'erbsen-tk' } });
+    expect(schlageVor('2 TL Thymian (getrocknet)', katalog)).toMatchObject({ art: 'katalog' });
+    expect(schlageVor('500 g Kartoffeln (mehlig)', katalog)).toMatchObject({ zutat: { id: 'kartoffeln-mehlig' } });
+  });
+
+  it('liest auch „1,000 g“ nicht als Menge', () => {
+    expect(schlageVor('1,000 g Mehl', katalog).art).toBe('frei');
+    expect(schlageVor('1,5 kg Mehl', katalog)).toMatchObject({ art: 'katalog', menge: 1500 });
+  });
+
+  it('behält Text mit spitzen Klammern, der kein Tag ist', () => {
+    expect(reinerText('Bei < 80 °C und > 60 °C garen')).toBe('Bei < 80 °C und > 60 °C garen');
+    expect(reinerText('<b>Fett</b> und <!-- weg -->gut')).toBe('Fett und gut');
+  });
+
+  it('hält ein Wort wie „Portionsgläser“ nicht für Portionen', () => {
+    expect(lesePortionen('2 Portionsgläser').unsicher).toBe(true);
+    expect(lesePortionen('2 Portionen')).toEqual({ portionen: 2, unsicher: false });
+  });
+});

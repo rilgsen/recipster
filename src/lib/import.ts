@@ -215,7 +215,8 @@ export function reinerText(wert: unknown): string {
   }
   return wert
     .replace(/<\/?(p|br|li|div|ul|ol|tr|td|h[1-6])\b[^>]*>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
+    // Nur echte Tags („<b>“, „</p>“, „<!-- -->“). „< 80 °C“ ist Text und bleibt stehen.
+    .replace(/<[a-zA-Z!/][^>]*>/g, '')
     .replace(/&[a-zA-Z#0-9]+;/g, (kuerzel) => {
       if (kuerzel in ZEICHEN) {
         return ZEICHEN[kuerzel];
@@ -316,8 +317,8 @@ export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
 }
 
 const PORTIONSZAHL = String.raw`(\d+(?:[.,]\d+)?)(?:\s*(?:-|–|bis)\s*(\d+(?:[.,]\d+)?))?`;
-const PORTIONSWORT = String.raw`\s*(?:portion|person|serving)`;
-const STUECKWORT = String.raw`\s*(?:stück|stueck)`;
+const PORTIONSWORT = String.raw`\s*(?:portionen|portion|personen|person|servings|serving)(?![a-zäöüß])`;
+const STUECKWORT = String.raw`\s*(?:stücke|stücken|stück|stueck)(?![a-zäöüß])`;
 /** Zahlen, die neben einer Portionsangabe etwas anderes zählen: Gewicht, Volumen, Form oder Stückzahl. */
 const ANDERE_MENGE =
   /\d+(?:[.,]\d+)?\s*(?:g|kg|ml|l|cm|gramm|liter|blech|bleche|form|springform|auflaufform|kuchen|torte|laib|stück|stücke|stueck)(?![a-zäöüß])/gi;
@@ -453,8 +454,8 @@ function leseZahl(text: string): { zahl: number; rest: string; unsicher?: boolea
     return {
       zahl: Number(einfach[1].replace(',', '.')) + (einfach[2] ? BRUECHE[einfach[2]] : 0),
       rest: rest.slice(einfach[0].length),
-      // „1.000 g“ ist auf deutschen Seiten 1000 g, auf englischen 1 g. Das wird nicht geraten.
-      ...(/^\d{1,3}\.\d{3}$/.test(einfach[1]) ? { unsicher: true } : {}),
+      // „1.000 g“ ist auf deutschen Seiten 1000 g, auf englischen 1 g, „1,000 g“ umgekehrt. Das wird nicht geraten.
+      ...(/^\d{1,3}[.,]\d{3}$/.test(einfach[1]) ? { unsicher: true } : {}),
     };
   }
   const zeichen = /^([½¼¾⅓⅔])\s*/.exec(rest);
@@ -532,14 +533,29 @@ function normalisiere(text: string): string {
  * Ordnet einen Namen dem Katalog zu (I2). Es zählt nur der ganze Name in Einzahl oder Mehrzahl
  * und nur, wenn genau eine Katalogzutat so heißt. „Veganer Feta“ ist kein Feta und „Hafermilch“
  * keine Milch: Solche Zeilen bleiben freier Text, den der Nutzer selbst zuordnen kann.
+ * Führt der Katalog einen Zusatz in Klammern („Erbsen (TK)“, „Thymian (getrocknet)“), ist das eine
+ * bestimmte Ware. Sie passt nur, wenn die Zeile jeden dieser Zusätze nennt, in Klammern oder als
+ * Gebinde („1 Dose stückige Tomaten“). „200 g Erbsen“ bleibt also frei.
  */
-export function ordneZu(name: string, katalog: readonly Zutat[]): Zutat | null {
+export function ordneZu(name: string, katalog: readonly Zutat[], zusaetze: readonly string[] = []): Zutat | null {
   const gesucht = normalisiere(name);
   if (!gesucht) {
     return null;
   }
-  const genau = katalog.filter((zutat) => katalognamen(zutat).includes(gesucht));
+  const genannt = zusaetze.map(normalisiere);
+  const genau = katalog.filter(
+    (zutat) =>
+      katalognamen(zutat).includes(gesucht) && klammerzusaetze(zutat).every((zusatz) => genannt.includes(zusatz))
+  );
   return genau.length === 1 ? genau[0] : null;
+}
+
+/** Die Zusätze in den Klammern des Katalognamens, normalisiert und an Kommas geteilt. */
+function klammerzusaetze(zutat: Zutat): string[] {
+  return [...`${zutat.name} ${zutat.name_mehrzahl ?? ''}`.matchAll(/\(([^)]*)\)/g)]
+    .flatMap((fund) => fund[1].split(','))
+    .map(normalisiere)
+    .filter(Boolean);
 }
 
 function katalognamen(zutat: Zutat): string[] {
@@ -721,11 +737,9 @@ export function fuellmengePasst(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
  * „Feta (vegan, 200 g)“ oder „Feta, salzreduziert“, bleibt freier Text.
  */
 function zusaetzePassen(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
-  const imNamen = [...`${zutat.name} ${zutat.name_mehrzahl ?? ''}`.matchAll(/\(([^)]*)\)/g)].map((fund) =>
-    fund[1].trim().toLowerCase()
-  );
+  const imNamen = klammerzusaetze(zutat);
   const erkannt = zusaetze(zerlegt).every(
-    (z) => (z.inKlammern && imNamen.includes(z.text.toLowerCase())) || istReineGroesse(z.text) || istZubereitung(z.text)
+    (z) => (z.inKlammern && imNamen.includes(normalisiere(z.text))) || istReineGroesse(z.text) || istZubereitung(z.text)
   );
   return erkannt && fuellmengePasst(zerlegt, zutat);
 }
@@ -784,7 +798,10 @@ export type Vorschlag =
  */
 export function schlageVor(zeile: string, katalog: readonly Zutat[]): Vorschlag {
   const zerlegt = zerlegeZutat(zeile);
-  const zutat = ordneZu(zerlegt.name, katalog);
+  const klammern = zusaetze(zerlegt)
+    .filter((z) => z.inKlammern)
+    .map((z) => z.text);
+  const zutat = ordneZu(zerlegt.name, katalog, [...klammern, ...(zerlegt.gebinde ? [zerlegt.gebinde] : [])]);
   const menge = zutat && zusaetzePassen(zerlegt, zutat) ? mengeFuerZuordnung(zerlegt, zutat) : null;
   if (!zutat || !menge) {
     return { art: 'frei', text: zerlegt.text };

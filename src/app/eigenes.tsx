@@ -106,7 +106,22 @@ function originalNochGueltig(zeile: Zeile, zutat: Zutat): boolean {
   return vorschlag.einheit === zeile.einheit && Math.abs(vorschlag.menge - leseMenge(zeile.menge)) < 0.01;
 }
 
-type Wahl = { rezepte: Rohrezept[]; link: string };
+/**
+ * Text einer Zeile, deren Zutat der Katalog nicht mehr kennt. Ohne Originalzeile entsteht er aus den
+ * gespeicherten Angaben, damit beim Umwandeln in freien Text nichts verloren geht.
+ */
+function ersatztext(zeile: Zeile): string {
+  if (zeile.text.trim()) {
+    return zeile.text;
+  }
+  const id = zeile.zutatId ?? '';
+  return zeile.einheit === 'nach Geschmack'
+    ? `${id} ${de.mengen.nachGeschmack}`
+    : [zeile.menge.trim(), zeile.einheit, id].filter(Boolean).join(' ');
+}
+
+/** Mehrere Rezepte zur Wahl, mit dem Stand des Entwurfs, als die Auswahl erschien. */
+type Wahl = { rezepte: Rohrezept[]; link: string; entwurf: string };
 
 function einheitName(einheit: Rezepteinheit, zutat: Zutat): string {
   if (einheit === 'nach Geschmack') {
@@ -208,7 +223,7 @@ export default function Eigenes() {
   const anwenden = (ergebnis: Exclude<Importergebnis, { fehler: unknown }>) => {
     setWartend(null);
     if ('auswahl' in ergebnis) {
-      setWahl({ rezepte: ergebnis.auswahl, link: ergebnis.link });
+      setWahl({ rezepte: ergebnis.auswahl, link: ergebnis.link, entwurf: entwurfJetzt.current });
       return;
     }
     uebernimm(ergebnis.rezept, ergebnis.link);
@@ -341,7 +356,15 @@ export default function Eigenes() {
                   key={`${stelle}-${rezept.titel}`}
                   titel={rezept.titel}
                   art="neben"
-                  onPress={() => uebernimm(rezept, wahl.link)}
+                  onPress={() => {
+                    // Wurde der Entwurf geändert, seit die Auswahl erschien, fragt die App vor dem Ersetzen.
+                    if (entwurfJetzt.current !== wahl.entwurf) {
+                      setWahl(null);
+                      setWartend({ rezept, link: wahl.link });
+                      return;
+                    }
+                    uebernimm(rezept, wahl.link);
+                  }}
                 />
               ))}
             </View>
@@ -444,10 +467,10 @@ export default function Eigenes() {
               <Karte key={zeile.schluessel} style={styles.block}>
                 <View style={styles.zeile}>
                   <Text style={[styles.hinweis, styles.flex, { color: Basis.warnung }]}>
-                    {de.eigenes.zutatFehlt(zeile.text)}
+                    {de.eigenes.zutatFehlt(ersatztext(zeile))}
                   </Text>
                   <Entfernen
-                    name={zeile.text || de.eigenes.zutaten}
+                    name={ersatztext(zeile)}
                     onPress={() => setZeilen((alt) => alt.filter((z) => z.schluessel !== zeile.schluessel))}
                   />
                 </View>
@@ -459,6 +482,7 @@ export default function Eigenes() {
                     aendereZeile(zeile.schluessel, {
                       zutatId: undefined,
                       schluessel: neueId(),
+                      text: ersatztext(zeile),
                       menge: '',
                       einheit: 'g',
                     })

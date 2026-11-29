@@ -295,6 +295,50 @@ describe('Zuordnung lösen und fehlende Katalogzutaten (I3, I5)', () => {
   });
 });
 
+describe('Befunde des unabhängigen Prüfers (Goldfish) zu diesem Stand', () => {
+  it('behält bei einer entfallenen Zutat ohne Originalzeile die gespeicherten Angaben als Text', async () => {
+    await speichere({
+      eigeneRezepte: [
+        {
+          id: 'eigen-ohne',
+          titel: 'Ohne Original',
+          schwerpunkt: [],
+          ernaehrung: [],
+          tags: [],
+          mahlzeit: 'Abendessen',
+          minuten: 0,
+          portionen: 2,
+          zutaten: [{ zutat_id: 'gibt-es-nicht', menge: 100, einheit: 'g' }],
+          schritte: [{ text: 'Mischen.' }],
+          quelle: 'eigen',
+        },
+      ],
+    });
+    await renderRouter('./src/app', { initialUrl: '/eigenes?id=eigen-ohne' });
+    expect(await screen.findByText(de.eigenes.zutatFehlt('100 g gibt-es-nicht'))).toBeTruthy();
+    await fireEvent.press(screen.getByText(de.eigenes.loesen));
+    expect(await screen.findByDisplayValue('100 g gibt-es-nicht')).toBeTruthy();
+    await fireEvent.press(screen.getByText(de.eigenes.speichern));
+    await bis(async () =>
+      expect((await gespeichert()).eigeneRezepte[0].freie_zutaten).toEqual(['100 g gibt-es-nicht'])
+    );
+  });
+
+  it('fragt auch bei der Auswahl nach, wenn der Entwurf inzwischen geändert wurde', async () => {
+    await speichere({});
+    globalThis.fetch = jest.fn(async () => antwort('https://beispiel.de/a', html(SUPPE, BRATEN))) as unknown as typeof fetch;
+    await oeffneNeu();
+    await fireEvent.press(screen.getByText(de.eigenes.importieren));
+    expect(await screen.findByText(de.eigenes.mehrere)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(de.eigenes.name), 'Mein Titel');
+    await fireEvent.press(screen.getByText('Schweinebraten'));
+    expect(await screen.findByText(de.eigenes.importWartet)).toBeTruthy();
+    expect(screen.getByDisplayValue('Mein Titel')).toBeTruthy();
+    await fireEvent.press(screen.getByText(de.eigenes.importErsetzen));
+    expect(await screen.findByDisplayValue('Schweinebraten')).toBeTruthy();
+  });
+});
+
 describe('Pflichtfelder und Zeilen-IDs (I5, E7)', () => {
   it('nennt genau, was fehlt', async () => {
     await speichere({});
