@@ -399,6 +399,8 @@ export const de = {
       'Bei Stummschaltung oder einem Fokus kann sich der Timer lautlos melden. Lass das iPhone beim Kochen am besten laut.',
     portionenHinweis: (personen: number) =>
       `Mengen für ${personen} ${personen === 1 ? 'Person' : 'Personen'}. Zeiten bleiben wie im Rezept.`,
+    festeMenge: (basis: number) =>
+      `Mengen in diesem Schritt gelten für ${basis} ${basis === 1 ? 'Portion' : 'Portionen'} wie im Original. Die Zutatenliste ist umgerechnet.`,
     zutaten: 'Zutaten anzeigen',
     zutatenAus: 'Zutaten ausblenden',
     ohneSchritte: 'Für dieses Rezept gibt es keine Schritte. Hier sind die Zutaten, und wenn das Essen fertig ist, tippe auf „Fertig gekocht“.',

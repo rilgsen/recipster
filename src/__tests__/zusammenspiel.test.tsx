@@ -272,3 +272,30 @@ describe('Editor mit Mengenregel M1 (Bereiche 4 und 5)', () => {
     expect(screen.getByDisplayValue('1 ½')).toBeTruthy();
   });
 });
+
+describe('Feste Mengen in eigenen Schritten im Kochmodus (M4, Bereiche 3 und 4)', () => {
+  const MIT_MENGE = eigenes('eigen-s', {
+    portionen: 2,
+    zutaten: [{ zutat_id: 'olivenoel', menge: 2, einheit: 'EL' }],
+    schritte: [{ text: '2 EL Olivenöl erhitzen.' }, { text: 'Servieren.' }],
+  });
+
+  async function oeffne(personen: number) {
+    await AsyncStorage.setItem(
+      SCHLUESSEL,
+      JSON.stringify({ ...STARTZUSTAND, gesehen: { start: true, stumm: true }, eigeneRezepte: [MIT_MENGE] })
+    );
+    await renderRouter('./src/app', { initialUrl: `/kochen/eigen-s?personen=${personen}` });
+    await screen.findByText('2 EL Olivenöl erhitzen.', {}, { timeout: 10_000 });
+  }
+
+  it('sagt bei anderer Portionszahl, für welche Basis die Menge im Schritt gilt', async () => {
+    await oeffne(4);
+    expect(screen.getByText(de.kochen.festeMenge(2))).toBeTruthy();
+  });
+
+  it('schweigt, wenn mit der Rezeptbasis gekocht wird', async () => {
+    await oeffne(2);
+    expect(screen.queryByText(de.kochen.festeMenge(2))).toBeNull();
+  });
+});

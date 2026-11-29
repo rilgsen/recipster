@@ -11,6 +11,7 @@ import { useFarben } from '@/hooks/use-farben';
 import { useHeute } from '@/hooks/use-heute';
 import { useJetzt } from '@/hooks/use-jetzt';
 import { de } from '@/i18n/de';
+import { festeMengeIn } from '@/lib/import';
 import { type Zutat } from '@/lib/katalog';
 import {
   begrenzePersonen,
@@ -250,6 +251,11 @@ export default function Kochen() {
         ) : null}
 
         <Text style={styles.schritt}>{schritt.text}</Text>
+
+        {personen !== rezept.portionen && rezept.quelle && festeMengeIn(schritt.text, [...katalog.values()]) ? (
+          // M4: Eigene und eingelesene Schritte ändert die App nicht. Eine feste Menge darin gilt für die Rezeptbasis.
+          <Text style={styles.hinweis}>{de.kochen.festeMenge(rezept.portionen)}</Text>
+        ) : null}
 
         {schritt.timer_sekunden ? (
           <Karte style={styles.block}>
