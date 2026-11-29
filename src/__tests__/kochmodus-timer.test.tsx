@@ -6,7 +6,7 @@ import { AppState } from 'react-native';
 
 import { de } from '@/i18n/de';
 import { alsTag } from '@/lib/datum';
-import { planeAbgleich } from '@/lib/kochtimer';
+import { mitGrenze, planeAbgleich } from '@/lib/kochtimer';
 import * as mitteilungen from '@/lib/mitteilungen';
 import { alsKarte, MITGELIEFERTE_REZEPTE } from '@/lib/rezepte';
 import { ausGespeichertem, reduziere, STARTZUSTAND, type Kochtimer, type Zustand } from '@/lib/zustand';
@@ -135,12 +135,15 @@ describe('Abgleich zwischen Timern und Mitteilungen (K2, K3)', () => {
     });
   });
 
-  it('plant fehlende Mitteilungen nach und meldet gefundene als geplant', () => {
-    const offen = t('a1', 'offen');
-    const verloren = t('a2', 'geplant');
-    const plan = planeAbgleich([offen, verloren, t('a3', 'offen')], ['a3'], 'ja', jetzt);
-    expect(plan.planen.map((x) => x.id)).toEqual(['a1', 'a2']);
+  it('plant offene Mitteilungen und meldet gefundene als geplant', () => {
+    const plan = planeAbgleich([t('a1', 'offen'), t('a3', 'offen')], ['a3'], 'ja', jetzt);
+    expect(plan.planen.map((x) => x.id)).toEqual(['a1']);
     expect(plan.stand).toEqual([{ id: 'a3', mitteilung: 'geplant' }]);
+  });
+
+  it('plant eine schon gekommene Mitteilung nicht neu, auch wenn die Uhr zurückgestellt wurde', () => {
+    // Geplant und nicht mehr beim System heißt: Sie kam. Die Endzeit liegt nach dem Zurückstellen wieder vorn.
+    expect(planeAbgleich([t('a2', 'geplant')], [], 'ja', jetzt)).toEqual({ stornieren: [], planen: [], stand: [] });
   });
 
   it('nimmt bei fehlender Erlaubnis allen Timern die Mitteilung und storniert sie', () => {
@@ -161,10 +164,23 @@ describe('Abgleich zwischen Timern und Mitteilungen (K2, K3)', () => {
     });
   });
 
-  it('plant für einen abgelaufenen Timer nichts mehr und sagt das', () => {
+  it('plant für einen abgelaufenen Timer nichts mehr und behauptet nicht, dass keine Mitteilung kam', () => {
+    // Abbruch nach dem Planen, vor dem Speichern von „geplant“: Ob sie kam, weiß die App nicht.
     const plan = planeAbgleich([t('a1', 'offen', jetzt - 1), t('a2', 'geplant', jetzt - 1)], [], 'ja', jetzt);
-    expect(plan.planen).toEqual([]);
-    expect(plan.stand).toEqual([{ id: 'a1', mitteilung: 'keine' }]);
+    expect(plan).toEqual({ stornieren: [], planen: [], stand: [] });
+  });
+
+  it('wartet nicht länger als die Grenze auf eine hängende Antwort des Systems', async () => {
+    jest.useFakeTimers();
+    try {
+      const haengt = new Promise<boolean>(() => {});
+      const ergebnis = mitGrenze(haengt, false, 1000);
+      jest.advanceTimersByTime(1000);
+      await expect(ergebnis).resolves.toBe(false);
+      await expect(mitGrenze(Promise.resolve(true), false, 1000)).resolves.toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('storniert die Mitteilung eines Timers, der ohne Mitteilung läuft', () => {
@@ -268,6 +284,48 @@ describe('Timer und Mitteilung am echten Bildschirm (K2, K3)', () => {
     await waitFor(() => expect([...beimSystem]).toEqual([neu.id]));
   });
 
+  it('legt keinen zweiten Timer an, wenn ein wartender Tipp erst nach dem Beenden des ersten ankommt (K2)', async () => {
+    await speichere({ plan: [eintrag('p1', OMELETT)] });
+    await renderRouter('./src/app', { initialUrl: `/kochen/${OMELETT}?plan=p1` });
+    await fireEvent.press(await screen.findByText(de.kochen.weiter));
+    const start = await screen.findByText(/Timer starten/);
+    let antworte: (e: mitteilungen.Erlaubnis) => void = () => {};
+    mock.holeErlaubnis.mockImplementationOnce(() => new Promise((ja) => (antworte = ja)));
+    await act(async () => {
+      // Zwei Tipps. Der erste wartet auf die Erlaubnis, der zweite trifft auf den wartenden ersten.
+      fireEvent.press(start);
+      fireEvent.press(start);
+    });
+    await act(async () => {
+      antworte('ja');
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+    });
+    await bis(async () => expect((await gespeichert()).timer).toHaveLength(1));
+    await fireEvent.press(await screen.findByText(de.kochen.timerStopp));
+    await bis(async () => expect((await gespeichert()).timer).toHaveLength(0));
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await Promise.resolve();
+      }
+    });
+    expect(mock.holeErlaubnis).toHaveBeenCalledTimes(2);
+    expect((await gespeichert()).timer).toEqual([]);
+  });
+
+  it('zeigt bei einem Lesefehler der Erlaubnis keinen Vorschau-Text und startet mit dem gezeigten Stand (K3)', async () => {
+    await speichere({ plan: [eintrag('p1', OMELETT)], gesehen: { start: true, stummHinweis: true } });
+    await renderRouter('./src/app', { initialUrl: `/kochen/${OMELETT}?plan=p1` });
+    await fireEvent.press(await screen.findByText(de.kochen.weiter));
+    const start = await screen.findByText(/Timer starten/);
+    mock.holeErlaubnis.mockImplementation(async () => null);
+    await fireEvent.press(start);
+    await bis(async () => expect((await gespeichert()).timer).toHaveLength(1));
+    expect(screen.queryByText(de.kochen.ohneMitteilungHier)).toBeNull();
+    await waitFor(() => expect(mock.planeMitteilung).toHaveBeenCalledTimes(1));
+  });
+
   it('zeigt nach wieder erteilter Erlaubnis erst einen Hinweis, auch wenn der Stummhinweis schon gesehen war (K3)', async () => {
     mock.holeErlaubnis.mockImplementation(async () => 'nein');
     await speichere({ plan: [eintrag('p1', OMELETT)], gesehen: { start: true, stummHinweis: true } });
@@ -308,6 +366,15 @@ describe('Laufende Timer nach einem Neustart (K5)', () => {
     await fireEvent.press(screen.getByText(de.kochen.weiterkochen));
     await waitFor(() => expect(app.getPathname()).toBe(`/kochen/${OMELETT}`));
     expect(app.getSearchParams()).toMatchObject({ plan: 'p1' });
+  });
+
+  it('lässt Timer eines nicht mehr vorhandenen Rezepts auf Heute beenden', async () => {
+    beimSystem.add('k1');
+    await speichere({ timer: [timer({ id: 'k1', rezeptId: 'gibt-es-nicht', schritt: 0 })] });
+    await renderRouter('./src/app', { initialUrl: '/' });
+    await fireEvent.press(await screen.findByText(de.kochen.timerStopp));
+    await bis(async () => expect((await gespeichert()).timer).toEqual([]));
+    await waitFor(() => expect(beimSystem.size).toBe(0));
   });
 
   it('zeigt auf Heute nichts, wenn kein Timer läuft', async () => {

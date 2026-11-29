@@ -1,11 +1,13 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 
 import { Karte, Knopf } from '@/components/bausteine';
 import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { useJetzt } from '@/hooks/use-jetzt';
 import { de } from '@/i18n/de';
+import { leseErlaubnis, type Erlaubnis } from '@/lib/mitteilungen';
 import { anzeigeRest, formatiereRest, naechsterTimer } from '@/lib/timer';
 import type { Kochtimer } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -15,13 +17,38 @@ import { useDaten, useStore } from '@/store/store';
  * Hier steht, dass noch Timer laufen, mit dem Weg zurück in den Kochmodus. Je Rezept eine Zeile.
  */
 export function LaufendeTimer() {
-  const { zustand } = useStore();
+  const { zustand, aktion } = useStore();
   const { rezeptNach } = useDaten();
   const farben = useFarben();
   const router = useRouter();
   const timer = zustand.timer;
-  const jetzt = useJetzt(timer.length > 0);
-  if (timer.length === 0) {
+  const laeuft = timer.length > 0;
+  const jetzt = useJetzt(laeuft);
+  // Fehlt die Erlaubnis inzwischen, steht das auch hier, nicht erst nach dem Abgleich (K3).
+  const [erlaubnis, setErlaubnis] = useState<Erlaubnis | null>(null);
+  useEffect(() => {
+    if (!laeuft) {
+      return;
+    }
+    let aktiv = true;
+    const lies = () =>
+      leseErlaubnis().then((stand) => {
+        if (aktiv && stand !== null) {
+          setErlaubnis(stand);
+        }
+      });
+    lies();
+    const abo = AppState.addEventListener('change', (status) => {
+      if (status === 'active') {
+        lies();
+      }
+    });
+    return () => {
+      aktiv = false;
+      abo.remove();
+    };
+  }, [laeuft]);
+  if (!laeuft) {
     return null;
   }
 
@@ -53,7 +80,7 @@ export function LaufendeTimer() {
                 ? de.kochen.naechsterIn(formatiereRest(anzeigeRest(naechster, jetzt)))
                 : de.kochen.abgelaufenHeute}
             </Text>
-            {liste.some((t) => t.mitteilung === 'keine') ? (
+            {liste.some((t) => t.mitteilung === 'keine') || erlaubnis === 'nein' ? (
               <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>
             ) : null}
             {rezept ? (
@@ -67,7 +94,14 @@ export function LaufendeTimer() {
                   })
                 }
               />
-            ) : null}
+            ) : (
+              // Das Rezept gibt es nicht mehr, „Fertig gekocht“ ist nicht erreichbar. Hier lassen sich die Timer beenden.
+              <Knopf
+                titel={de.kochen.timerStopp}
+                art="neben"
+                onPress={() => liste.forEach((t) => aktion({ typ: 'timerStopp', id: t.id }))}
+              />
+            )}
           </View>
         );
       })}

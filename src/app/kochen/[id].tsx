@@ -56,6 +56,8 @@ export default function Kochen() {
   // Die Erlaubnis kam gerade zurück. Der Hinweis dazu steht, bis ein Timer startet (K3).
   const [wiederAn, setWiederAn] = useState(false);
   const [abschluss, setAbschluss] = useState<Planeintrag | null>(null);
+  // Schritte, deren Start gerade auf die Erlaubnis wartet.
+  const startetGerade = useRef(new Set<number>());
 
   // Der zuletzt angezeigte Stand. Ein Wechsel von „nein“ auf „ja“ bekommt einen eigenen Hinweis.
   const angezeigt = useRef<Erlaubnis | null>(null);
@@ -93,7 +95,8 @@ export default function Kochen() {
     const pruefe = () =>
       holeErlaubnis().then((antwort) => {
         if (aktiv) {
-          setErlaubnis(antwort);
+          // Scheitert das Lesen, bleibt der gezeigte Stand. Ist noch keiner gezeigt, gilt vorsichtig „aus“.
+          setErlaubnis(antwort ?? angezeigt.current ?? 'nein');
         }
       });
     pruefe();
@@ -172,10 +175,25 @@ export default function Kochen() {
   const starteTimer = async (sekunden: number) => {
     const schrittIndex = index;
     const gezeigt = erlaubnis;
+    if (startetGerade.current.has(schrittIndex)) {
+      // Ein zweiter Tipp, während der erste noch auf die Erlaubnis wartet, tut nichts. Die Sperre gehört
+      // zu diesem Bildschirm und endet mit dem Tipp, nicht mit einer Mitteilung (K2).
+      return;
+    }
+    startetGerade.current.add(schrittIndex);
+    try {
+      await starte(sekunden, schrittIndex, gezeigt);
+    } finally {
+      startetGerade.current.delete(schrittIndex);
+    }
+  };
+
+  const starte = async (sekunden: number, schrittIndex: number, gezeigt: Erlaubnis | null) => {
     // Beginnt vor dem Warten auf die Erlaubnis. Endet der Kochvorgang inzwischen, verwirft der Zustand den Start (K2).
     const runde = zustand.kochrunde[rezept.id] ?? 0;
     // Vor jedem Start neu fragen: Die Erlaubnis kann sich inzwischen geändert haben.
-    const stand = await holeErlaubnis();
+    // Scheitert das Lesen, gilt der gezeigte Stand. Der Abgleich prüft die Mitteilung danach selbst.
+    const stand = (await holeErlaubnis()) ?? gezeigt ?? 'nein';
     setErlaubnis(stand);
     if (stand !== gezeigt) {
       // Der Hinweis zum neuen Stand stand noch nicht auf dem Bildschirm: erst zeigen.

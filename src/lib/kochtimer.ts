@@ -45,15 +45,14 @@ export function planeAbgleich(
       }
       continue;
     }
-    if (t.endeMs <= jetztMs) {
-      // Abgelaufen. Eine geplante Mitteilung ist schon gekommen. Eine offene kommt nicht mehr.
-      if (t.mitteilung === 'offen') {
-        ergebnis.stand.push({ id: t.id, mitteilung: 'keine' });
-      }
+    if (t.mitteilung === 'geplant' || t.endeMs <= jetztMs) {
+      // Geplant und nicht mehr beim System: Die Mitteilung ist gekommen. Nicht neu planen, sonst käme sie
+      // nach einem Zurückstellen der Uhr ein zweites Mal. Abgelaufen und offen: Ob sie kam, ist nicht
+      // bekannt (Abbruch vor dem Speichern). Der Stand bleibt, eine Planung wäre sinnlos.
       continue;
     }
     if (erlaubnis === 'ja') {
-      // Offen oder beim System verloren gegangen: planen. Gleiche Kennung ersetzt, doppelt ist unmöglich.
+      // Offen: planen. Gleiche Kennung ersetzt, doppelt ist unmöglich.
       ergebnis.planen.push(t);
     }
     // Erlaubnis unbekannt: nichts ändern, der nächste Abgleich entscheidet.
@@ -65,4 +64,16 @@ export function planeAbgleich(
     }
   }
   return ergebnis;
+}
+
+/** Wie lange der Abgleich höchstens auf das System wartet. Danach gilt der Schritt als gescheitert. */
+export const GRENZE_MS = 10_000;
+
+/** Eine hängende Antwort des Systems darf keinen späteren Abgleich aufhalten. Nach der Grenze gilt der Ersatz. */
+export function mitGrenze<T>(versprechen: Promise<T>, ersatz: T, grenzeMs = GRENZE_MS): Promise<T> {
+  let zeitgeber: ReturnType<typeof setTimeout> | undefined;
+  const grenze = new Promise<T>((fertig) => {
+    zeitgeber = setTimeout(() => fertig(ersatz), grenzeMs);
+  });
+  return Promise.race([versprechen, grenze]).finally(() => clearTimeout(zeitgeber));
 }

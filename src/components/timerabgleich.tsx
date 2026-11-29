@@ -2,7 +2,7 @@ import { useEffect, useState, type Dispatch } from 'react';
 import { AppState } from 'react-native';
 
 import { de } from '@/i18n/de';
-import { planeAbgleich } from '@/lib/kochtimer';
+import { mitGrenze, planeAbgleich } from '@/lib/kochtimer';
 import { ausstehendeMitteilungen, leseErlaubnis, planeMitteilung, storniereMitteilung } from '@/lib/mitteilungen';
 import type { Rezept } from '@/lib/rezepte';
 import type { Aktion, Kochtimer } from '@/lib/zustand';
@@ -44,7 +44,10 @@ class Abgleicher {
 
   private async einLauf(): Promise<void> {
     try {
-      const [ausstehend, erlaubnis] = await Promise.all([ausstehendeMitteilungen(), leseErlaubnis()]);
+      const [ausstehend, erlaubnis] = await Promise.all([
+        mitGrenze(ausstehendeMitteilungen(), null),
+        mitGrenze(leseErlaubnis(), null),
+      ]);
       if (ausstehend === null) {
         // Ohne die Liste des Systems lässt sich nichts sicher entscheiden. Der nächste Anlass versucht es neu.
         return;
@@ -52,23 +55,22 @@ class Abgleicher {
       const plan = planeAbgleich(this.stand.timer, ausstehend, erlaubnis, Date.now());
       for (const kennung of plan.stornieren) {
         // Scheitert es, steht die Mitteilung beim nächsten Lauf wieder in der Liste.
-        await storniereMitteilung(kennung);
+        await mitGrenze(storniereMitteilung(kennung), false);
       }
       for (const { id, mitteilung } of plan.stand) {
         this.aktion({ typ: 'timerMitteilung', id, mitteilung });
       }
       for (const timer of plan.planen) {
         const titel = this.stand.rezeptNach.get(timer.rezeptId)?.titel ?? '';
-        const geplant = await planeMitteilung(
-          timer.id,
-          de.kochen.mitteilungTitel(titel),
-          de.kochen.mitteilungText(timer.schritt + 1),
-          timer.endeMs
+        // Kommt die Planung zu spät doch noch durch, steht der Timer auf „keine“, und der nächste Lauf storniert sie.
+        const geplant = await mitGrenze(
+          planeMitteilung(timer.id, de.kochen.mitteilungTitel(titel), de.kochen.mitteilungText(timer.schritt + 1), timer.endeMs),
+          false
         );
         if (!this.stand.timer.some((t) => t.id === timer.id && t.mitteilung !== 'keine')) {
           // Während der Planung ist der Timer geendet (fertig gekocht, beendet, Rezept geändert).
           // Steht das Ende erst im Zustand und noch nicht hier, fängt es der Lauf ab, den diese Änderung anstößt.
-          await storniereMitteilung(timer.id);
+          await mitGrenze(storniereMitteilung(timer.id), false);
           continue;
         }
         this.aktion({ typ: 'timerMitteilung', id: timer.id, mitteilung: geplant ? 'geplant' : 'keine' });

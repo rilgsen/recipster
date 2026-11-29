@@ -28,8 +28,11 @@ export function richteMitteilungenEin(): void {
   });
 }
 
-/** Fragt beim ersten Mal nach der Erlaubnis. Nur auf ausdrückliche Aktion im Kochmodus. */
-export async function holeErlaubnis(): Promise<Erlaubnis> {
+/**
+ * Fragt beim ersten Mal nach der Erlaubnis. Nur im Kochmodus. null heißt: Das Lesen ist
+ * gescheitert, der Stand ist unbekannt. Das ist keine Vorschau ohne Mitteilungen.
+ */
+export async function holeErlaubnis(): Promise<Erlaubnis | null> {
   if (!VERFUEGBAR) {
     return 'nichtVerfuegbar';
   }
@@ -44,7 +47,7 @@ export async function holeErlaubnis(): Promise<Erlaubnis> {
     const antwort = await Notifications.requestPermissionsAsync();
     return antwort.granted ? 'ja' : 'nein';
   } catch {
-    return 'nichtVerfuegbar';
+    return null;
   }
 }
 
