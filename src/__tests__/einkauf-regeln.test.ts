@@ -215,7 +215,7 @@ describe('Keine unsichtbaren Haken (Zusage des Modells)', () => {
           haken[id] = { menge: z(3) === 0 ? null : z(6), bis: plusTage(HEUTE, z(16)) };
         }
       }
-      const vorrat = z(3) === 0 ? { ei: { vorhanden: true } } : {};
+      const vorrat: Zustand['vorrat'] = z(3) === 0 ? { ei: { vorhanden: true } } : {};
       const bis = plusTage(HEUTE, z(2) ? 6 : 13);
       const stand = einkaufsstand({ plan, rezeptNach, katalog, vorrat, von: HEUTE, bis, haken });
 

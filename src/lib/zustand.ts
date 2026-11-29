@@ -12,9 +12,8 @@ import {
   vorratGesetzt,
   wandleEinkaufUm,
 } from './einkaufszustand';
-import type { Basiseinheit, Zutat } from './katalog';
 import { begrenzePersonen, begrenzeRezeptportionen } from './mengen';
-import { REZEPTEINHEITEN, type Rezeptzutat } from './katalog';
+import { REZEPTEINHEITEN, type Basiseinheit, type Rezeptzutat, type Zutat } from './katalog';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
 
 /**
