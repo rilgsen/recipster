@@ -4,7 +4,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { de } from '@/i18n/de';
 import { importiere, MAX_ZEICHEN } from '@/lib/abruf';
 import { alsTag, plusTage } from '@/lib/datum';
-import { berechneEinkaufsliste, berechneListeMitHaken, nichtBerechenbar, planeAbschluss } from '@/lib/einkauf';
+import { berechneEinkaufsliste, einkaufsstand } from '@/lib/einkauf';
 import {
   leseRezept,
   lesePortionen,
@@ -120,16 +120,15 @@ describe('Einkaufsrest beim Wechsel des Zeitraums (E4, E5)', () => {
     await renderRouter('./src/app', { initialUrl: '/einkauf' });
     await fireEvent.press(await screen.findByText(de.einkauf.zeitraum(14)));
     await fireEvent.press(await screen.findByRole('checkbox', { name: /Eier/ }));
-    await bis(async () => expect((await gespeichert()).einkaufAbgehakt.ei).toBe(2 * eierJeTermin));
-    expect((await gespeichert()).einkaufHakenBis.ei).toBe(plusTage(HEUTE, 13));
+    await bis(async () => expect((await gespeichert()).einkaufHaken.ei?.menge).toBe(2 * eierJeTermin));
+    expect((await gespeichert()).einkaufHaken.ei.bis).toBe(plusTage(HEUTE, 13));
   });
 
   it('zeigt einen in der 14-Tage-Ansicht festgestellten Rest auch in der 7-Tage-Ansicht und bucht ihn nicht', async () => {
     // In der 14-Tage-Ansicht waren die Eier für einen Termin abgehakt, danach kam der zweite Termin dazu.
     await speichere({
       plan,
-      einkaufAbgehakt: { ei: eierJeTermin },
-      einkaufHakenBis: { ei: plusTage(HEUTE, 13) },
+      einkaufHaken: { ei: { menge: eierJeTermin, einheit: 'Stück', bis: plusTage(HEUTE, 13) } },
     });
     await renderRouter('./src/app', { initialUrl: '/einkauf' });
     // Vorgabe ist die 7-Tage-Ansicht. Der Rest für Tag 10 steht trotzdem offen da.
@@ -140,8 +139,7 @@ describe('Einkaufsrest beim Wechsel des Zeitraums (E4, E5)', () => {
     await bis(async () => expect((await gespeichert()).vorrat.lachsfilet?.vorhanden).toBe(true));
     const danach = await gespeichert();
     expect(danach.vorrat.ei).toBeUndefined();
-    expect(danach.einkaufAbgehakt).toEqual({ ei: eierJeTermin });
-    expect(danach.einkaufHakenBis).toEqual({ ei: plusTage(HEUTE, 13) });
+    expect(danach.einkaufHaken).toEqual({ ei: { menge: eierJeTermin, einheit: 'Stück', bis: plusTage(HEUTE, 13) } });
     // Zurück in der 14-Tage-Ansicht steht das fehlende Ei weiter auf der Liste.
     await fireEvent.press(screen.getByText(de.einkauf.zeitraum(14)));
     expect((await screen.findByRole('checkbox', { name: /Ei/ })).props.accessibilityState.checked).toBe(false);
@@ -151,15 +149,13 @@ describe('Einkaufsrest beim Wechsel des Zeitraums (E4, E5)', () => {
     // Abgehakt in der 7-Tage-Ansicht: Der Termin an Tag 10 gehörte nicht zu diesem Einkauf.
     await speichere({
       plan,
-      einkaufAbgehakt: { ei: eierJeTermin },
-      einkaufHakenBis: { ei: plusTage(HEUTE, 6) },
+      einkaufHaken: { ei: { menge: eierJeTermin, einheit: 'Stück', bis: plusTage(HEUTE, 6) } },
     });
     await renderRouter('./src/app', { initialUrl: '/einkauf' });
     expect((await screen.findByRole('checkbox', { name: /Ei/ })).props.accessibilityState.checked).toBe(true);
     await fireEvent.press(await screen.findByText(de.einkauf.abschliessen));
     await bis(async () => expect((await gespeichert()).vorrat.ei?.vorhanden).toBe(true));
-    expect((await gespeichert()).einkaufAbgehakt).toEqual({});
-    expect((await gespeichert()).einkaufHakenBis).toEqual({});
+    expect((await gespeichert()).einkaufHaken).toEqual({});
   });
 });
 
@@ -182,22 +178,21 @@ describe('Abschluss bei Zutaten, die sich nicht berechnen lassen', () => {
   const ohneEl = new Map(katalog);
   ohneEl.set('milch', { ...katalog.get('milch')!, umrechnung: {} });
 
-  const abschluss = (kat: typeof ohneEl, haken: Record<string, number | null>) => {
-    const anfrage = { plan, rezeptNach: nach, katalog: kat, vorrat: {}, von: HEUTE, bis: plusTage(HEUTE, 6) };
-    return planeAbschluss({
-      haken,
-      posten: berechneListeMitHaken(anfrage, haken, {}),
+  const abschluss = (kat: typeof ohneEl, haken: Record<string, number | null>) =>
+    einkaufsstand({
       plan,
       rezeptNach: nach,
       katalog: kat,
-      ungeklaert: new Set(nichtBerechenbar(anfrage).map((l) => l.zutatId)),
-    });
-  };
+      vorrat: {},
+      von: HEUTE,
+      bis: plusTage(HEUTE, 6),
+      haken: Object.fromEntries(Object.entries(haken).map(([id, menge]) => [id, { menge, bis: plusTage(HEUTE, 6) }])),
+    }).abschluss;
 
   it('bucht eine abgehakte Zutat nicht, solange ihr Bedarf nicht berechenbar ist', () => {
     const ergebnis = abschluss(ohneEl, { milch: 15 });
     expect(ergebnis.gekauft).toEqual([]);
-    expect(ergebnis.behalten).toEqual(['milch']);
+    expect(ergebnis.behalten).toEqual([{ zutatId: 'milch', grund: 'unklar' }]);
   });
 
   it('behält den Haken einer Zutat, die es im Katalog nicht mehr gibt', () => {
@@ -205,11 +200,11 @@ describe('Abschluss bei Zutaten, die sich nicht berechnen lassen', () => {
     ohneMilch.delete('milch');
     const ergebnis = abschluss(ohneMilch, { milch: 15 });
     expect(ergebnis.gekauft).toEqual([]);
-    expect(ergebnis.behalten).toEqual(['milch']);
+    expect(ergebnis.behalten).toEqual([{ zutatId: 'milch', grund: 'unbekannt' }]);
   });
 
   it('bucht wie bisher, wenn der Katalog die Umrechnung kennt', () => {
-    expect(abschluss(new Map(katalog), { milch: 30 }).gekauft).toEqual([{ zutatId: 'milch', name: 'Milch' }]);
+    expect(abschluss(new Map(katalog), { milch: 30 }).gekauft).toEqual(['milch']);
   });
 });
 
@@ -326,9 +321,9 @@ describe('Schreibfehler sind sichtbar', () => {
     });
     await fireEvent.press(lachs);
     expect(await screen.findByText(de.speicherfehler.titel)).toBeTruthy();
-    expect((await gespeichert()).einkaufAbgehakt).toEqual({});
+    expect((await gespeichert()).einkaufHaken).toEqual({});
     await fireEvent.press(screen.getByText(de.speicherfehler.erneut));
-    await bis(async () => expect((await gespeichert()).einkaufAbgehakt).toHaveProperty('lachsfilet'));
+    await bis(async () => expect((await gespeichert()).einkaufHaken).toHaveProperty('lachsfilet'));
     await waitFor(() => expect(screen.queryByText(de.speicherfehler.titel)).toBeNull());
   });
 });
@@ -450,16 +445,18 @@ describe('Altstand: freie Zeilen mit mehrdeutigem Schlüssel', () => {
       einkaufAbgehakt: { 'frei:p1:0:Sauce: rot': null },
     });
     // Weder die erste Zeile noch die beiden gleichlautenden werden geraten.
-    expect(geladen.einkaufAbgehakt).toEqual({});
+    expect(geladen.plan[0].freiAbgehakt).toBeUndefined();
+    expect(geladen.einkaufHaken).toEqual({});
   });
 
-  it('rührt einen Stand im neuen Format nicht mehr an', () => {
+  it('rührt die Zeilenkennungen eines Stands im Format 2 nicht mehr an', () => {
     const neu = ausGespeichertem({
       datenstand: 2,
       eigeneRezepte: [eigen],
       plan: [eintrag('p1', 'eigen-s')],
       einkaufAbgehakt: { 'frei:p1:0:Sauce: rot': null },
     });
-    expect(neu.einkaufAbgehakt).toEqual({ 'frei:p1:0:Sauce: rot': null });
+    // Datenstand 3 legt den Haken unverändert an den Planeintrag.
+    expect(neu.plan[0].freiAbgehakt).toEqual(['0:Sauce: rot']);
   });
 });

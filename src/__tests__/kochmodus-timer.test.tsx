@@ -496,7 +496,7 @@ describe('Kochmodus: Einstieg und Abschluss (K1, K4, M2, M5, V2)', () => {
     await speichere({ eigeneRezepte: [rezept as never] });
     await renderRouter('./src/app', { initialUrl: `/kochen/${rezept.id}` });
     await fireEvent.press(await screen.findByText(de.gekocht.knopf));
-    expect(await screen.findByText(de.gekocht.nichtsImVorrat)).toBeTruthy();
+    expect(await screen.findByText(de.gekocht.keineZutaten)).toBeTruthy();
   });
 });
 

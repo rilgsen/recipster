@@ -5,7 +5,7 @@ import { Text } from 'react-native';
 
 import { de } from '@/i18n/de';
 import { istTag } from '@/lib/datum';
-import { type Rezept } from '@/lib/rezepte';
+import { alsKarte, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import { ausGespeichertem, pruefeGrundform, reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
 import { SICHERUNG, SICHERUNG_LEER } from '@/store/speicher';
 import { useStore, ZustandsAnbieter } from '@/store/store';
@@ -22,8 +22,10 @@ jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: ()
 jest.mock('@/lib/mitteilungen', () => ({
   richteMitteilungenEin: jest.fn(),
   holeErlaubnis: jest.fn(async () => 'ja'),
-  planeMitteilung: jest.fn(async () => 'm-1'),
-  storniereMitteilung: jest.fn(),
+  leseErlaubnis: jest.fn(async () => 'ja'),
+  planeMitteilung: jest.fn(async () => true),
+  storniereMitteilung: jest.fn(async () => true),
+  ausstehendeMitteilungen: jest.fn(async () => []),
 }));
 jest.setTimeout(30_000);
 
@@ -294,7 +296,7 @@ describe('Kalendertage beim Laden (Codex V3)', () => {
       ...GESPEICHERT,
       vorrat: { ei: { vorhanden: true, gekauftAm: '2026-02-30' }, milch: { vorhanden: true, gekauftAm: '2026-02-27' } },
       rezeptstatus: { a: { zuletztGekocht: '2026-04-31', magIchNicht: true } },
-      einkaufHakenBis: { ei: '2026-13-01', milch: '2026-12-01' },
+      einkaufHaken: { ei: { menge: 4, einheit: 'Stück', bis: '2026-13-01' }, milch: { menge: 500, bis: '2026-12-01' } },
       plan: [
         ...GESPEICHERT.plan,
         { id: 'p2', datum: '2026-02-30', mahlzeit: 'Abendessen', rezeptId: 'x', portionen: 2, gekocht: false },
@@ -303,7 +305,7 @@ describe('Kalendertage beim Laden (Codex V3)', () => {
     expect(geladen.vorrat.ei).toEqual({ vorhanden: true });
     expect(geladen.vorrat.milch).toEqual({ vorhanden: true, gekauftAm: '2026-02-27' });
     expect(geladen.rezeptstatus.a).toEqual({ magIchNicht: true });
-    expect(geladen.einkaufHakenBis).toEqual({ milch: '2026-12-01' });
+    expect(geladen.einkaufHaken).toEqual({ milch: { menge: 500, bis: '2026-12-01' } });
     expect(geladen.plan.map((e) => e.id)).toEqual(['p1']);
   });
 });
@@ -374,12 +376,19 @@ describe('Gültige Daten übersteht das Laden unverändert', () => {
       { typ: 'gekocht', planId: 'p1', heute: '2026-12-01', aufgebraucht: ['milch'] },
       { typ: 'planVerschieben', id: 'n', datum: '2026-12-03', mahlzeit: 'Frühstück' },
       { typ: 'planPortionen', id: 'n', portionen: 3 },
+      { typ: 'eigenesRezeptSpeichern', rezept: { ...EIGENES } },
       {
         typ: 'timerStart',
-        timer: { rezeptId: 'eigen-x', schritt: 0, endeMs: 1_800_000_000_000, mitteilungId: 'm1', dauer: 600 },
+        timer: { id: 't1', rezeptId: 'eigen-x', schritt: 0, endeMs: 1_800_000_000_000, dauer: 600, mitteilung: 'geplant' },
+        // Jedes Speichern des eigenen Rezepts beendet seinen Kochvorgang und zählt die Runde hoch.
+        runde: 1,
       },
-      { typ: 'timerStart', timer: { rezeptId: 'eigen-x', schritt: 1, endeMs: 1_800_000_000_000, dauer: 60 } },
-      { typ: 'timerStopp', rezeptId: 'eigen-x', schritt: 1 },
+      {
+        typ: 'timerStart',
+        timer: { id: 't2', rezeptId: 'eigen-x', schritt: 1, endeMs: 1_800_000_000_000, dauer: 60, mitteilung: 'offen' },
+        runde: 1,
+      },
+      { typ: 'timerStopp', id: 't2' },
       {
         typ: 'planHinzu',
         eintrag: {
@@ -391,20 +400,35 @@ describe('Gültige Daten übersteht das Laden unverändert', () => {
           gekocht: false,
         },
       },
+      { typ: 'einkaufFreiHaken', planId: 'e', zeile: '0:1 Becher Schmand', aktiv: true },
       {
         typ: 'einkaufAbschliessen',
         heute: '2026-11-30',
-        gekauft: [{ zutatId: 'ei', name: 'Eier' }],
-        freiGekauft: [{ planId: 'e', zeile: '0:1 Becher Schmand', text: '1 Becher Schmand' }],
-        behalten: ['salz'],
+        bis: '2026-12-07',
+        kaufdatum: '2026-11-30',
+        rezeptNach: alsKarte([EIGENES]),
+        katalog: alsKarte(MITGELIEFERTE_ZUTATEN),
       },
-      { typ: 'eigenesRezeptSpeichern', rezept: { ...EIGENES } },
+      { typ: 'einkaufHaken', zutatId: 'milch', aktiv: true, menge: 500, einheit: 'ml', bis: '2026-12-07' },
+      { typ: 'eigenesRezeptSpeichern', rezept: { ...EIGENES, titel: 'Linsensuppe mit Ei' } },
+      {
+        typ: 'timerStart',
+        timer: { id: 't3', rezeptId: 'eigen-x', schritt: 0, endeMs: 1_800_000_000_000, dauer: 600, mitteilung: 'keine' },
+        runde: 2,
+      },
       { typ: 'kochwelt', id: 'avocado-1' },
       { typ: 'stummHinweisGesehen' },
       { typ: 'startGesehen' },
     ];
     const benutzt = schritte.reduce(reduziere, STARTZUSTAND);
-    const roh = JSON.parse(JSON.stringify(benutzt));
+    // Der Weg muss wirklich etwas hinterlassen haben, sonst prüft der Vergleich nur leere Tabellen.
+    expect(benutzt.timer.map((t) => t.id)).toEqual(['t3']);
+    expect(benutzt.plan.find((e) => e.id === 'e')?.freiErledigt).toEqual(['0:1 Becher Schmand']);
+    expect(Object.keys(benutzt.einkaufHaken)).toEqual(['milch']);
+    expect(Object.keys(benutzt.kaufzaehler).length).toBeGreaterThan(0);
+    // kochrunde gilt nur für die Sitzung und beginnt nach dem Laden leer (Regel K2).
+    const { kochrunde: _sitzung, ...gespeichert } = benutzt;
+    const roh = JSON.parse(JSON.stringify({ ...gespeichert, kochrunde: {} }));
     expect(pruefeGrundform(roh)).toBeNull();
     expect(JSON.parse(JSON.stringify(ausGespeichertem(roh)))).toEqual(roh);
   });

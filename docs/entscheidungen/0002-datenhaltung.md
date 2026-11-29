@@ -7,7 +7,7 @@ Stand 28.11.2026. Von Claude festgelegt, von Rasmus nicht einzeln bestätigt.
 - Mitgelieferte Rezepte und der Zutatenkatalog liegen als JSON in `data/` und werden in die App gebündelt. Sie werden zur Laufzeit nie verändert.
 - Alles, was der Nutzer erzeugt (Plan, Haken und Einträge von Hand auf der Einkaufsliste, Kaufzähler, Vorrat, Rezeptstatus, laufende Timer, Einstellungen, Einmal-Hinweise, eigene Rezepte), ist ein einziges Zustandsobjekt mit Versionsnummer. Es wird als JSON über `@react-native-async-storage/async-storage` auf dem Gerät gespeichert.
 - Alle Änderungen laufen über reine Funktionen in `src/lib/zustand.ts`. Sie sind ohne Gerät testbar.
-- Die Einkaufsliste wird bei jeder Anzeige aus dem Plan berechnet. Gespeichert werden nur Haken, Einträge von Hand und der Kaufzähler. So kann eine Planänderung sie nicht zerstören (S4-2).
+- Die Einkaufsliste wird bei jeder Anzeige aus dem Plan berechnet. Gespeichert werden nur Haken (je Katalogzutat mit Menge, Basiseinheit und letztem Tag), am Planeintrag der Stand der freien Zeilen, Einträge von Hand und der Kaufzähler (Katalogzutaten nach Kennung, eigene Texte nach Text). So kann eine Planänderung sie nicht zerstören (S4-2). Aus diesen Daten leitet eine einzige Funktion (`einkaufsstand` in `src/lib/einkauf.ts`) ab, was die Liste zeigt und was der Abschluss bucht (Datenstand 3, 29.11.2026).
 - Ein App-Update ersetzt nur die gebündelten Daten. Der Zustand verweist über Kennungen darauf und bleibt unberührt (S8-2). Verweist ein Planeintrag auf ein Rezept, das es nicht mehr gibt, bleibt er stehen und wird als „nicht mehr verfügbar“ gezeigt. Der Titel ist im Planeintrag nicht gespeichert.
 
 ## Warum nicht SQLite

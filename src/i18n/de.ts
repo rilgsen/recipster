@@ -178,6 +178,18 @@ export const de = {
       zahl === 1
         ? '1 Zutat bleibt offen, weil noch ein Rest fehlt.'
         : `${zahl} Zutaten bleiben offen, weil noch ein Rest fehlt.`,
+    abschliessenUnklar: (zahl: number) =>
+      zahl === 1
+        ? '1 abgehakte Zutat bleibt abgehakt, weil die App ihre Menge nicht berechnen kann.'
+        : `${zahl} abgehakte Zutaten bleiben abgehakt, weil die App ihre Menge nicht berechnen kann.`,
+    nichtAufListe: 'Abgehakt, aber nicht mehr auf der Liste',
+    nichtAufListeHinweis: 'Antippen nimmt den Haken weg.',
+    grundNichtGebraucht: 'Im Zeitraum nicht mehr gebraucht. Wandert beim Abschluss in den Vorrat.',
+    grundUnklar: 'Menge lässt sich nicht berechnen. Bleibt abgehakt.',
+    grundUnbekannt: 'Diese Zutat gibt es in der App nicht mehr. Bleibt abgehakt.',
+    frueherAbgehakt: 'War schon abgehakt, die Menge passt aber nicht mehr zum Bedarf. Bitte neu abhaken.',
+    hakenUnklar: 'Ein Teil der Menge lässt sich nicht berechnen. Bleibt beim Abschluss abgehakt.',
+    mitBedarf: (menge: string) => `${menge} + nach Bedarf`,
     eigene: 'Eigene Einträge',
     eigenePlatzhalter: 'Ich brauche noch …',
     hinzufuegen: 'Hinzufügen',
@@ -337,7 +349,7 @@ export const de = {
     titel: 'Was ist aufgebraucht?',
     hinweis: 'Aufgebrauchte Zutaten verschwinden aus dem Vorrat und kommen beim nächsten Mal wieder auf die Liste.',
     bestaetigen: 'Bestätigen',
-    nichtsImVorrat: 'Dieses Rezept hat keine Zutaten aus dem Katalog. Am Vorrat ändert sich nichts.',
+    keineZutaten: 'Dieses Rezept hat keine Zutaten aus dem Katalog, die der Vorrat kennt. Es gibt nichts auszubuchen.',
   },
   einstellungen: {
     titel: 'Einstellungen',
