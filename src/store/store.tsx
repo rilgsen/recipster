@@ -19,7 +19,7 @@ import type { Zutat } from '@/lib/katalog';
 import { reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
 
 import { Ladefehler } from '@/components/ladefehler';
-import { Speicherfehler } from '@/components/speicherfehler';
+import { SpeicherfehlerHier } from '@/components/speicherfehler';
 
 import { ladeZustand, speichereZustand } from './speicher';
 
@@ -30,6 +30,9 @@ type Inhalt = {
 };
 
 const Kontext = createContext<Inhalt | null>(null);
+
+type Speicherstand = { ungesichert: boolean; erneutSpeichern: () => void };
+const SpeicherKontext = createContext<Speicherstand>({ ungesichert: false, erneutSpeichern: () => undefined });
 
 export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const [zustand, aktion] = useReducer(reduziere, STARTZUSTAND);
@@ -87,6 +90,7 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   }, []);
 
   const inhalt = useMemo(() => ({ zustand, aktion, geladen }), [zustand, geladen]);
+  const speicherstand = useMemo(() => ({ ungesichert, erneutSpeichern }), [ungesichert, erneutSpeichern]);
   if (ladefehler) {
     return <Ladefehler onNeuLaden={neuLaden} onLeerBeginnen={leerBeginnen} />;
   }
@@ -97,8 +101,11 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   }
   return (
     <Kontext.Provider value={inhalt}>
-      {ungesichert ? <Speicherfehler onErneut={erneutSpeichern} /> : null}
-      {children}
+      <SpeicherKontext.Provider value={speicherstand}>
+        {/* Über der App. Modals und Blätter zeigen dieselbe Warnung selbst, weil sie diese verdecken. */}
+        <SpeicherfehlerHier />
+        {children}
+      </SpeicherKontext.Provider>
     </Kontext.Provider>
   );
 }
@@ -106,6 +113,11 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   leer: { flex: 1, backgroundColor: Basis.hintergrund },
 });
+
+/** Ob der letzte Stand gesichert ist, und der Knopf für einen neuen Versuch (S8-2). */
+export function useSpeicherstand(): Speicherstand {
+  return useContext(SpeicherKontext);
+}
 
 export function useStore(): Inhalt {
   const inhalt = useContext(Kontext);

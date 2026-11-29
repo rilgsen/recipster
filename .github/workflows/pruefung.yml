@@ -59,6 +59,13 @@ jobs:
       # "moderate" zu zwei Advisories (glob und minimatch, über expo, jest und jest-expo).
       # Die befristete Ausnahme steht in docs/entscheidungen/0003-sicherheitspruefung.md.
       - run: npm audit --audit-level=high
+      # Die Ausnahme endet am 31.01.2027. Danach schlägt die Prüfung schon ab "moderate" fehl,
+      # bis jemand die Ausnahme in 0003 bewusst neu bewertet hat.
+      - name: Ende der befristeten Ausnahme
+        run: |
+          if [ "$(date -u +%F)" \> "2027-01-31" ]; then
+            npm audit --audit-level=moderate
+          fi
 
   geheimnisse:
     name: Geheimnisse
