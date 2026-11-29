@@ -18,14 +18,32 @@ jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: ()
 jest.mock('@/lib/mitteilungen', () => ({
   richteMitteilungenEin: jest.fn(),
   holeErlaubnis: jest.fn(async () => 'ja'),
-  planeMitteilung: jest.fn(async () => 'm-1'),
-  storniereMitteilung: jest.fn(),
+  leseErlaubnis: jest.fn(async () => 'ja'),
+  planeMitteilung: jest.fn(async () => true),
+  storniereMitteilung: jest.fn(async () => true),
+  ausstehendeMitteilungen: jest.fn(async () => []),
 }));
 
 const SCHLUESSEL = 'recipster.zustand.v1';
 const HEUTE = alsTag(new Date());
 const katalog = alsKarte(MITGELIEFERTE_ZUTATEN);
 const mock = mitteilungen as jest.Mocked<typeof mitteilungen>;
+
+/** Nachbau der beim System ausstehenden Mitteilungen: planen legt ab, stornieren nimmt weg. */
+const beimSystem = new Set<string>();
+function systemNachbauen() {
+  beimSystem.clear();
+  mock.leseErlaubnis.mockImplementation(async () => 'ja');
+  mock.planeMitteilung.mockImplementation(async (kennung: string) => {
+    beimSystem.add(kennung);
+    return true;
+  });
+  mock.storniereMitteilung.mockImplementation(async (kennung: string) => {
+    beimSystem.delete(kennung);
+    return true;
+  });
+  mock.ausstehendeMitteilungen.mockImplementation(async () => [...beimSystem]);
+}
 
 const eintrag = (id: string, rezeptId: string, tage = 0, portionen = 2) => ({
   id,
@@ -68,7 +86,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks();
   mock.holeErlaubnis.mockImplementation(async () => 'ja');
-  mock.planeMitteilung.mockImplementation(async () => 'm-1');
+  systemNachbauen();
 });
 
 describe('Einkauf abschließen am echten Bildschirm (E4, E5)', () => {
@@ -160,12 +178,21 @@ describe('Timer an den echten Bildschirmen (K2, K3)', () => {
 
   it('legt keinen Timer mehr an, wenn die Mitteilung erst nach „Fertig gekocht“ geplant ist', async () => {
     await speichere({ plan: [eintrag('p1', REZEPT)] });
-    let liefere: (id: string) => void = () => {};
-    mock.planeMitteilung.mockImplementation(() => new Promise((ja) => (liefere = ja)));
+    let liefere: (ok: boolean) => void = () => {};
+    mock.planeMitteilung.mockImplementation(
+      (kennung: string) =>
+        new Promise((ja) => {
+          liefere = (ok) => {
+            beimSystem.add(kennung);
+            ja(ok);
+          };
+        })
+    );
     await renderRouter('./src/app', { initialUrl: `/kochen/${REZEPT}?plan=p1` });
     await zumTimer();
     await fireEvent.press(await screen.findByText(/Timer starten/));
     await waitFor(() => expect(mock.planeMitteilung).toHaveBeenCalledTimes(1));
+    const kennung = mock.planeMitteilung.mock.calls[0][0];
     // Bis zum letzten Schritt blättern und fertig melden, während die Planung noch aussteht.
     await fireEvent.press(screen.getByText(de.kochen.weiter));
     await fireEvent.press(screen.getByText(de.kochen.weiter));
@@ -173,24 +200,31 @@ describe('Timer an den echten Bildschirmen (K2, K3)', () => {
     await fireEvent.press(await screen.findByText(de.gekocht.bestaetigen));
     await bis(async () => expect((await gespeichert()).plan[0].gekocht).toBe(true));
     await act(async () => {
-      liefere('spaet-1');
+      liefere(true);
     });
-    await waitFor(() => expect(mock.storniereMitteilung).toHaveBeenCalledWith('spaet-1'));
+    await waitFor(() => expect(mock.storniereMitteilung).toHaveBeenCalledWith(kennung));
+    expect(beimSystem.size).toBe(0);
     expect((await gespeichert()).timer).toEqual([]);
   });
 
   it('beendet laufende Timer samt Mitteilung, wenn auf „Heute“ bestätigt wird', async () => {
+    beimSystem.add('alt-1');
     await speichere({
       plan: [eintrag('p1', REZEPT)],
-      timer: [{ rezeptId: REZEPT, schritt: 1, endeMs: Date.now() + 600_000, dauer: 600, mitteilungId: 'alt-1' }],
+      timer: [
+        { id: 'alt-1', rezeptId: REZEPT, schritt: 1, endeMs: Date.now() + 600_000, dauer: 600, mitteilung: 'geplant' },
+      ],
     });
     await renderRouter('./src/app', { initialUrl: '/' });
-    // Planeintrag antippen, im Blatt „Fertig gekocht“ wählen.
-    await fireEvent.press(await screen.findByText('Omelett mit Spinat und Feta'));
+    // Planeintrag antippen, im Blatt „Fertig gekocht“ wählen. Der Titel steht auch in der Karte der laufenden
+    // Timer über dem Plan (K5), der Planeintrag ist der zweite.
+    await screen.findByText(de.kochen.weiterkochen);
+    await fireEvent.press(screen.getAllByText('Omelett mit Spinat und Feta')[1]);
     await fireEvent.press(await screen.findByText(de.gekocht.knopf));
     await fireEvent.press(await screen.findByText(de.gekocht.bestaetigen));
     await bis(async () => expect((await gespeichert()).timer).toEqual([]));
-    expect(mock.storniereMitteilung).toHaveBeenCalledWith('alt-1');
+    await waitFor(() => expect(mock.storniereMitteilung).toHaveBeenCalledWith('alt-1'));
+    expect(beimSystem.size).toBe(0);
   });
 
   it('zeigt bei frisch entzogener Erlaubnis erst den Hinweis und startet nicht lautlos', async () => {

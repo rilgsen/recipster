@@ -28,9 +28,16 @@ export type Zustand = {
   kaufzaehler: Record<string, { name: string; zahl: number }>;
   /**
    * Laufende Kochtimer (Regel K2): mehrere gleichzeitig, höchstens einer je Rezept und Schritt.
-   * Gespeichert wird die Endzeit, nicht die Restzeit.
+   * Gespeichert wird die Endzeit, nicht die Restzeit. Welche Mitteilungen beim System liegen sollen,
+   * folgt allein aus dieser Liste (Abgleich in src/components/timerabgleich.tsx).
    */
   timer: Kochtimer[];
+  /**
+   * Zählt je Rezept die beendeten Kochvorgänge (Regel K2). Ein Timerstart, der vor einem Abschluss
+   * begann, trägt die alte Zahl und wird verworfen. Gilt nur für die laufende Sitzung: Beim Laden
+   * beginnt die Zählung neu, weil es dann keinen halb fertigen Start mehr gibt.
+   */
+  kochrunde: Record<string, number>;
   /** Importierte und von Hand angelegte Rezepte (Regeln I1 bis I5). */
   eigeneRezepte: Rezept[];
   /** Hinweise, die nur einmal erscheinen. */
@@ -38,15 +45,25 @@ export type Zustand = {
 };
 
 export type Kochtimer = {
+  /** Kennung des Timers. Seine Mitteilung trägt dieselbe Kennung. */
+  id: string;
   rezeptId: string;
+  /** Stelle des Schritts im Rezept, ab 0. */
   schritt: number;
+  /** Planeintrag, aus dem gekocht wird. Fehlt beim Kochen ohne Plan. */
+  planId?: string;
   /** Zeitpunkt des Endes in Millisekunden seit 1970. */
   endeMs: number;
-  /** Kennung der geplanten Mitteilung, falls eine geplant wurde. */
-  mitteilungId?: string;
   /** Dauer in Sekunden, mit der der Timer gestartet wurde. Die Anzeige zeigt nie mehr als das. */
   dauer?: number;
+  /**
+   * Stand der Mitteilung (Regel K3): „offen“ soll eine bekommen, die Planung steht noch aus;
+   * „geplant“ liegt beim System; „keine“ heißt, der Timer meldet sich nur in der App.
+   */
+  mitteilung: Mitteilungsstand;
 };
+
+export type Mitteilungsstand = 'offen' | 'geplant' | 'keine';
 
 export type Handeintrag = {
   id: string;
@@ -103,6 +120,7 @@ export const STARTZUSTAND: Zustand = {
   einkaufHand: [],
   kaufzaehler: {},
   timer: [],
+  kochrunde: {},
   eigeneRezepte: [],
   gesehen: {},
 };
@@ -132,8 +150,10 @@ export type Aktion =
   | { typ: 'eigenesRezeptLoeschen'; id: string }
   | { typ: 'vorratSetzen'; zutatId: string; vorhanden: boolean; heute?: Tag }
   | { typ: 'gekocht'; planId: string; heute: Tag; aufgebraucht: string[] }
-  | { typ: 'timerStart'; timer: Kochtimer }
-  | { typ: 'timerStopp'; rezeptId: string; schritt: number }
+  /** runde: Stand von kochrunde für das Rezept, als der Start begann. */
+  | { typ: 'timerStart'; timer: Kochtimer; runde: number }
+  | { typ: 'timerStopp'; id: string }
+  | { typ: 'timerMitteilung'; id: string; mitteilung: Mitteilungsstand }
   | { typ: 'stummHinweisGesehen' }
   | { typ: 'kochwelt'; id: string }
   | { typ: 'startGesehen' };
@@ -301,18 +321,35 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         vorrat,
         rezeptstatus,
         plan: zustand.plan.map((e) => (e.id === aktion.planId ? { ...e, gekocht: true } : e)),
-        // Das Gericht ist fertig, egal von wo aus es bestätigt wurde. Seine Timer enden.
-        timer: eintrag.rezeptId ? zustand.timer.filter((t) => t.rezeptId !== eintrag.rezeptId) : zustand.timer,
+        // Das Gericht ist fertig, egal von wo aus es bestätigt wurde. Sein Kochvorgang endet samt Timern.
+        ...(eintrag.rezeptId ? beendeKochvorgang(zustand, eintrag.rezeptId) : {}),
       };
     }
-    case 'timerStart':
+    case 'timerStart': {
+      const neu = aktion.timer;
+      if (
+        aktion.runde !== (zustand.kochrunde[neu.rezeptId] ?? 0) ||
+        zustand.timer.some((t) => t.id === neu.id || gleicherTimer(t, neu))
+      ) {
+        // Der Start begann vor einem Abschluss, oder der Schritt hat schon einen Timer (doppeltes Tippen).
+        return zustand;
+      }
+      return { ...zustand, timer: [...zustand.timer, neu] };
+    }
+    case 'timerStopp': {
+      const timer = zustand.timer.filter((t) => t.id !== aktion.id);
+      return timer.length === zustand.timer.length ? zustand : { ...zustand, timer };
+    }
+    case 'timerMitteilung': {
+      const alt = zustand.timer.find((t) => t.id === aktion.id);
+      if (!alt || alt.mitteilung === aktion.mitteilung || alt.mitteilung === 'keine') {
+        // „Keine“ bleibt keine: Wer ohne Mitteilung gestartet hat, bekommt nicht später doch eine.
+        return zustand;
+      }
       return {
         ...zustand,
-        timer: [...zustand.timer.filter((t) => !gleicherTimer(t, aktion.timer)), aktion.timer],
+        timer: zustand.timer.map((t) => (t.id === aktion.id ? { ...t, mitteilung: aktion.mitteilung } : t)),
       };
-    case 'timerStopp': {
-      const timer = zustand.timer.filter((t) => !gleicherTimer(t, aktion));
-      return timer.length === zustand.timer.length ? zustand : { ...zustand, timer };
     }
     case 'stummHinweisGesehen':
       return zustand.gesehen.stummHinweis ? zustand : { ...zustand, gesehen: { ...zustand.gesehen, stummHinweis: true } };
@@ -326,7 +363,7 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
       return {
         ...zustand,
         eigeneRezepte: [...ohne, rezept],
-        timer: zustand.timer.filter((t) => t.rezeptId !== rezept.id),
+        ...beendeKochvorgang(zustand, rezept.id),
       };
     }
     case 'eigenesRezeptLoeschen': {
@@ -336,7 +373,7 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         ...zustand,
         rezeptstatus,
         eigeneRezepte: zustand.eigeneRezepte.filter((r) => r.id !== aktion.id),
-        timer: zustand.timer.filter((t) => t.rezeptId !== aktion.id),
+        ...beendeKochvorgang(zustand, aktion.id),
       };
     }
     case 'kochwelt':
@@ -554,24 +591,9 @@ function leseGespeichertes(roh: unknown): Zustand {
         ? { name: eintrag.name, zahl: eintrag.zahl }
         : null;
     }),
-    timer: Array.isArray(daten.timer)
-      ? daten.timer
-          .filter(
-            (t) =>
-              t &&
-              typeof t === 'object' &&
-              typeof t.rezeptId === 'string' &&
-              typeof t.schritt === 'number' &&
-              typeof t.endeMs === 'number'
-          )
-          .map((t) => ({
-            rezeptId: t.rezeptId,
-            schritt: t.schritt,
-            endeMs: t.endeMs,
-            ...(typeof t.mitteilungId === 'string' ? { mitteilungId: t.mitteilungId } : {}),
-            ...(typeof t.dauer === 'number' && t.dauer > 0 ? { dauer: t.dauer } : {}),
-          }))
-      : [],
+    timer: leseTimer(daten.timer),
+    // Ein halb fertiger Start überlebt keinen Neustart. Deshalb beginnt die Zählung leer.
+    kochrunde: {},
     eigeneRezepte: Array.isArray(daten.eigeneRezepte)
       ? ersteJeKennung(daten.eigeneRezepte.map(pruefeEigenesRezept).filter((r): r is Rezept => r !== null))
       : [],
@@ -604,6 +626,74 @@ function eintraege<T>(roh: unknown, pruefe: (wert: unknown) => T | null): Record
     const geprueft = pruefe(wert);
     if (geprueft !== null) {
       ergebnis[schluessel] = geprueft;
+    }
+  }
+  return ergebnis;
+}
+
+/**
+ * Beendet den Kochvorgang eines Rezepts (Regel K2): Seine Timer enden, und ein Start, der noch
+ * läuft, legt danach keinen Timer mehr an. Die Mitteilungen storniert der Abgleich.
+ */
+function beendeKochvorgang(zustand: Zustand, rezeptId: string): Pick<Zustand, 'timer' | 'kochrunde'> {
+  return {
+    timer: zustand.timer.filter((t) => t.rezeptId !== rezeptId),
+    kochrunde: { ...zustand.kochrunde, [rezeptId]: (zustand.kochrunde[rezeptId] ?? 0) + 1 },
+  };
+}
+
+const MITTEILUNGSSTAENDE: readonly Mitteilungsstand[] = ['offen', 'geplant', 'keine'];
+
+/**
+ * Liest gespeicherte Timer. Kaputte fallen weg, ebenso ein zweiter Timer für denselben Schritt
+ * oder mit derselben Kennung. Ältere Stände hatten keine eigene Kennung, sondern höchstens die
+ * vom System vergebene Kennung der Mitteilung: Sie wird zur Kennung des Timers.
+ */
+function leseTimer(roh: unknown): Kochtimer[] {
+  if (!Array.isArray(roh)) {
+    return [];
+  }
+  const ergebnis: Kochtimer[] = [];
+  for (const wert of roh) {
+    if (!wert || typeof wert !== 'object' || Array.isArray(wert)) {
+      continue;
+    }
+    const t = wert as Record<string, unknown>;
+    if (
+      typeof t.rezeptId !== 'string' ||
+      !t.rezeptId ||
+      typeof t.schritt !== 'number' ||
+      !Number.isInteger(t.schritt) ||
+      t.schritt < 0 ||
+      typeof t.endeMs !== 'number' ||
+      !Number.isFinite(t.endeMs) ||
+      t.endeMs <= 0
+    ) {
+      continue;
+    }
+    const alteMitteilung = typeof t.mitteilungId === 'string' && t.mitteilungId ? t.mitteilungId : undefined;
+    const id =
+      typeof t.id === 'string' && t.id ? t.id : (alteMitteilung ?? `kochtimer-alt-${t.schritt}-${t.rezeptId}`);
+    const mitteilung: Mitteilungsstand =
+      typeof t.id === 'string' && t.id
+        ? MITTEILUNGSSTAENDE.includes(t.mitteilung as Mitteilungsstand)
+          ? (t.mitteilung as Mitteilungsstand)
+          : // Unbekannter Stand: Der Abgleich prüft beim System nach, ob eine Mitteilung da ist.
+            'offen'
+        : alteMitteilung
+          ? 'geplant'
+          : 'keine';
+    const timer: Kochtimer = {
+      id,
+      rezeptId: t.rezeptId,
+      schritt: t.schritt,
+      ...(typeof t.planId === 'string' && t.planId ? { planId: t.planId } : {}),
+      endeMs: t.endeMs,
+      ...(typeof t.dauer === 'number' && Number.isFinite(t.dauer) && t.dauer > 0 ? { dauer: t.dauer } : {}),
+      mitteilung,
+    };
+    if (!ergebnis.some((da) => da.id === timer.id || gleicherTimer(da, timer))) {
+      ergebnis.push(timer);
     }
   }
   return ergebnis;

@@ -11,8 +11,10 @@ jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: ()
 jest.mock('@/lib/mitteilungen', () => ({
   richteMitteilungenEin: jest.fn(),
   holeErlaubnis: jest.fn(async () => 'nichtVerfuegbar'),
-  planeMitteilung: jest.fn(async () => undefined),
-  storniereMitteilung: jest.fn(),
+  leseErlaubnis: jest.fn(async () => 'nichtVerfuegbar'),
+  planeMitteilung: jest.fn(async () => false),
+  storniereMitteilung: jest.fn(async () => true),
+  ausstehendeMitteilungen: jest.fn(async () => []),
 }));
 
 /** Rendert die echten Bildschirme aus src/app (S1-1, S1-2, Codex-Befund 3). */

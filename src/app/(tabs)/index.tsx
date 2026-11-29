@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Karte, Knopf } from '@/components/bausteine';
 import { Eintragsblatt } from '@/components/eintragsblatt';
 import { Kochfigur } from '@/components/kochfigur';
+import { LaufendeTimer } from '@/components/laufende-timer';
 import { Gekochtblatt } from '@/components/gekochtblatt';
 import { Planblatt } from '@/components/planblatt';
 import { Planzeile } from '@/components/planzeile';
@@ -38,6 +39,8 @@ export default function Heute() {
       <Text style={styles.titel} accessibilityRole="header">
         {de.heute.titel}
       </Text>
+
+      <LaufendeTimer />
 
       <Karte style={styles.plan}>
         {eintraege.length === 0 ? <Text style={styles.leer}>{de.heute.leer}</Text> : null}
