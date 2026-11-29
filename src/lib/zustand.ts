@@ -356,6 +356,19 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
   }
 }
 
+/** Was gespeichert wird: der Zustand ohne die Felder, die nur für die laufende Sitzung gelten. */
+export type GespeicherterZustand = Omit<Zustand, 'kochrunde'>;
+
+/**
+ * Lässt `kochrunde` weg (Regel K2: gilt nur für die Sitzung). Würde sie gespeichert, sähe jedes Laden nach
+ * einem Kochabschluss wie ein geheilter Stand aus und überschriebe die Sicherung der Rohdaten (§2 „Laden“).
+ */
+export function zumSpeichern(zustand: Zustand): GespeicherterZustand {
+  const { kochrunde: _sitzung, ...gespeichert } = zustand;
+  void _sitzung;
+  return gespeichert;
+}
+
 /**
  * Grundtyp jeder gespeicherten Tabelle. Fehlt eine Tabelle, ist das kein Fehler (ältere Stände kannten
  * sie noch nicht). Ist sie vorhanden, aber vom falschen Grundtyp, gilt der ganze Datensatz als unlesbar.

@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { ausGespeichertem, pruefeGrundform, type Grundformfehler, type Zustand } from '@/lib/zustand';
+import { ausGespeichertem, pruefeGrundform, zumSpeichern, type Grundformfehler, type Zustand } from '@/lib/zustand';
 
 /** Einzige Stelle, die weiß, wie der Zustand gespeichert wird (docs/entscheidungen/0002). */
 const SCHLUESSEL = 'recipster.zustand.v1';
@@ -41,7 +41,7 @@ export async function ladeZustand(): Promise<Ladeergebnis> {
       return { art: 'fehler', grund };
     }
     const zustand = ausGespeichertem(roh);
-    if (!gleich(roh, JSON.parse(JSON.stringify(zustand)))) {
+    if (!gleich(roh, JSON.parse(JSON.stringify(zumSpeichern(zustand))))) {
       // Das Laden hat etwas verworfen oder umgewandelt. Der Speichereffekt schreibt gleich den neuen Stand,
       // deshalb vorher die Rohdaten sichern. Scheitert das, wird trotzdem geladen: Verworfen wurden nur
       // Einträge, mit denen die App ohnehin nicht arbeiten kann.
@@ -95,7 +95,7 @@ function gleich(a: unknown, b: unknown): boolean {
 /** Liefert false, wenn das Speichern gescheitert ist, zum Beispiel bei vollem Gerät. Der Store zeigt das an. */
 export async function speichereZustand(zustand: Zustand): Promise<boolean> {
   try {
-    await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify(zustand));
+    await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify(zumSpeichern(zustand)));
     return true;
   } catch {
     return false;

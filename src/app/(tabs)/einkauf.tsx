@@ -225,7 +225,7 @@ export default function Einkauf() {
         <Abschnitt titel={de.einkauf.haeufig}>
           <View style={styles.chips}>
             {haeufig.map((name) => (
-              <Chip key={name} titel={`+ ${name}`} onPress={() => hinzu(name)} />
+              <Chip key={name} titel={`${de.zeichen.plus} ${name}`} onPress={() => hinzu(name)} />
             ))}
           </View>
         </Abschnitt>

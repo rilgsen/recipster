@@ -6,7 +6,15 @@ import { Text } from 'react-native';
 import { de } from '@/i18n/de';
 import { istTag } from '@/lib/datum';
 import { alsKarte, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
-import { ausGespeichertem, pruefeGrundform, reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
+import {
+  ausGespeichertem,
+  pruefeGrundform,
+  reduziere,
+  STARTZUSTAND,
+  zumSpeichern,
+  type Aktion,
+  type Zustand,
+} from '@/lib/zustand';
 import { SICHERUNG, SICHERUNG_LEER } from '@/store/speicher';
 import { useStore, ZustandsAnbieter } from '@/store/store';
 
@@ -242,7 +250,7 @@ describe('Einzelne kaputte Einträge in gültiger Grundform', () => {
   });
 
   it('legt bei unveränderten Daten keine Sicherung an', async () => {
-    await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify(ausGespeichertem(GESPEICHERT)));
+    await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify(zumSpeichern(ausGespeichertem(GESPEICHERT))));
     await starte();
     await screen.findByText('plan:1');
     await waitFor(() => expect(setItem()).toHaveBeenCalled());
@@ -426,10 +434,9 @@ describe('Gültige Daten übersteht das Laden unverändert', () => {
     expect(benutzt.plan.find((e) => e.id === 'e')?.freiErledigt).toEqual(['0:1 Becher Schmand']);
     expect(Object.keys(benutzt.einkaufHaken)).toEqual(['milch']);
     expect(Object.keys(benutzt.kaufzaehler).length).toBeGreaterThan(0);
-    // kochrunde gilt nur für die Sitzung und beginnt nach dem Laden leer (Regel K2).
-    const { kochrunde: _sitzung, ...gespeichert } = benutzt;
-    const roh = JSON.parse(JSON.stringify({ ...gespeichert, kochrunde: {} }));
+    // Gespeichert wird ohne kochrunde, die nur für die Sitzung gilt (Regel K2).
+    const roh = JSON.parse(JSON.stringify(zumSpeichern(benutzt)));
     expect(pruefeGrundform(roh)).toBeNull();
-    expect(JSON.parse(JSON.stringify(ausGespeichertem(roh)))).toEqual(roh);
+    expect(JSON.parse(JSON.stringify(zumSpeichern(ausGespeichertem(roh))))).toEqual(roh);
   });
 });
