@@ -22,6 +22,9 @@ Beide kommen ausschließlich über `expo`, `jest` und `jest-expo` herein.
 
 Die 22 Meldungen bleiben bis zum nächsten Update des Expo SDK offen, längstens bis 31.01.2027. Dann wird neu geprüft.
 
+- Zuständig für die Neubewertung: wer das nächste Update des Expo SDK baut, spätestens aber eine Sitzung im Januar 2027. Eine Verlängerung braucht Rasmus' Freigabe.
+- Die Frist ist ein Check, nicht nur Text (Nachtrag 29.11.2026): Ab dem 01.02.2027 prüft die Pipeline zusätzlich `npm audit --audit-level=moderate` und schlägt fehl, solange die Meldungen offen sind. Wer verlängert, ändert das Datum in `.github/workflows/pruefung.yml` und hier.
+
 - Grund: `npm audit` bietet als Korrektur nur einen Rückschritt auf alte Hauptversionen an (expo 52, jest 29). Das würde die App brechen.
 - Einschätzung des Risikos: glob und minimatch laufen hier nur in Werkzeugen beim Bauen und Testen und verarbeiten nur Pfade aus diesem Repository. In der ausgelieferten App stecken sie nicht. Diese Einschätzung ist eine Eigenprüfung.
 - Was die Ausnahme nicht deckt: jede neue Meldung ab Stufe high. Die bricht die Pipeline weiter ab.

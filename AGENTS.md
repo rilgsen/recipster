@@ -23,7 +23,7 @@ npx expo start         # Entwicklungsserver, iPhone über Expo Go
 npm run lint           # Lint
 npm run typecheck      # Typprüfung
 npm test               # Unit-Tests
-npm run check          # Lint, Typen und Tests zusammen
+npm run check          # Lint, Typen und Tests, immer alle drei, mit Ergebnis je Schritt
 npx expo install <paket>   # neue Pakete so hinzufügen; ohne Zugriff auf die Expo-Server die Version aus node_modules/expo/bundledNativeModules.json nehmen
 ```
 
