@@ -4,6 +4,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Kochfigur } from '@/components/kochfigur';
 import { Abstand, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
+import { de } from '@/i18n/de';
+import { schwerpunktName } from '@/lib/begriffe';
 import { REZEPTBILDER } from '@/lib/rezeptbilder';
 import type { Rezept } from '@/lib/rezepte';
 
@@ -28,7 +30,7 @@ export function Rezeptbild({ rezept, art }: Props) {
   const rahmen = art === 'klein' ? styles.klein : styles.gross;
 
   if (quelle) {
-    return (
+    const bild = (
       <Image
         source={quelle}
         style={rahmen}
@@ -38,6 +40,19 @@ export function Rezeptbild({ rezept, art }: Props) {
         importantForAccessibility="no"
       />
     );
+    if (art === 'gross') {
+      // Auf der Rezeptseite steht der volle Hinweis unter dem Bild.
+      return bild;
+    }
+    // In Listen trägt jedes Bild ein kurzes Zeichen, VoiceOver liest den vollen Hinweis (S2-5).
+    return (
+      <View style={rahmen}>
+        {bild}
+        <View style={styles.ki} accessible accessibilityLabel={de.rezept.bildHinweis}>
+          <Text style={styles.kiText}>{de.rezept.bildMarke}</Text>
+        </View>
+      </View>
+    );
   }
   return (
     <View
@@ -45,7 +60,7 @@ export function Rezeptbild({ rezept, art }: Props) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
       {art === 'klein' && rezept.schwerpunkt[0] ? (
-        <Text style={[styles.marke, { color: farben.primaer }]}>{rezept.schwerpunkt[0] ?? ''}</Text>
+        <Text style={[styles.marke, { color: farben.primaer }]}>{schwerpunktName(rezept.schwerpunkt[0])}</Text>
       ) : (
         <Kochfigur style={art === 'klein' ? styles.figurKlein : styles.figur} />
       )}
@@ -63,6 +78,20 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 16 / 10,
     borderRadius: Radius.karte,
+  },
+  ki: {
+    position: 'absolute',
+    left: 4,
+    bottom: 4,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    backgroundColor: 'rgba(43, 29, 20, 0.72)',
+  },
+  kiText: {
+    fontFamily: Schrift.textFett,
+    fontSize: 10,
+    lineHeight: 14,
+    color: '#FFFFFF',
   },
   platzhalter: {
     alignItems: 'center',

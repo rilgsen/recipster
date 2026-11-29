@@ -7,8 +7,10 @@ import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, type ReactElement } from 'react';
+import { View } from 'react-native';
 
+import { SpeicherfehlerHier } from '@/components/speicherfehler';
 import { Basis, Schrift } from '@/constants/theme';
 import { de } from '@/i18n/de';
 import { richteMitteilungenEin } from '@/lib/mitteilungen';
@@ -16,6 +18,22 @@ import { useStore, ZustandsAnbieter } from '@/store/store';
 
 SplashScreen.preventAutoHideAsync();
 richteMitteilungenEin();
+
+/**
+ * Ein Modal (Einstellungen, Editor, Vorrat, Auswahl) liegt über der Warnung, die der Anbieter
+ * über der App zeigt. Deshalb steht sie in jedem Modal noch einmal oben im Inhalt (S8-2).
+ */
+function MitSpeicherwarnung({ options, children }: { options: { presentation?: string }; children: ReactElement }) {
+  if (options.presentation !== 'modal') {
+    return children;
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      <SpeicherfehlerHier eingebettet />
+      {children}
+    </View>
+  );
+}
 
 /**
  * Die Erstauswahl mit dem Allergenhinweis gilt für jeden Einstieg, auch für einen direkten
@@ -57,6 +75,7 @@ export default function RootLayout() {
     <ZustandsAnbieter>
       <StatusBar style="dark" />
       <Stack
+        screenLayout={MitSpeicherwarnung}
         screenOptions={{
           contentStyle: { backgroundColor: Basis.hintergrund },
           headerStyle: { backgroundColor: Basis.hintergrund },

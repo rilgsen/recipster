@@ -27,6 +27,35 @@ export const de = {
     weniger: (beschriftung: string) => `${beschriftung} verringern`,
     mehr: (beschriftung: string) => `${beschriftung} erhöhen`,
   },
+  /** Zeichen, die als Bedienelement sichtbar sind. Ihr Name für VoiceOver steht jeweils daneben. */
+  zeichen: {
+    plus: '+',
+    minus: '−',
+    entfernen: '✕',
+    haken: '✓',
+    zurueck: '‹',
+    weiter: '›',
+  },
+  /** Anzeigenamen der festen Werte aus den Rezeptdaten. Gespeichert wird weiter der Wert links. */
+  begriffe: {
+    mahlzeit: {
+      Frühstück: 'Frühstück',
+      Mittagessen: 'Mittagessen',
+      Abendessen: 'Abendessen',
+      Snack: 'Snack',
+    } as Record<string, string>,
+    ernaehrung: {
+      vegetarisch: 'vegetarisch',
+      vegan: 'vegan',
+      pescetarisch: 'pescetarisch',
+    } as Record<string, string>,
+    schwerpunkt: {
+      Fitness: 'Fitness',
+      Keto: 'Keto',
+      Fisch: 'Fisch',
+      Familie: 'Familie',
+    } as Record<string, string>,
+  },
   allgemein: {
     schliessen: 'Schließen',
     abbrechen: 'Abbrechen',
@@ -80,16 +109,29 @@ export const de = {
     imVorrat: (zahl: { vorhanden: number; von: number }) =>
       zahl.von === 0 ? 'Zutaten nicht im Katalog' : `${zahl.vorhanden} von ${zahl.von} Zutaten im Haus`,
     gelockert:
-      'Alle passenden Rezepte waren in den letzten 14 Tagen schon geplant. Deshalb siehst du Wiederholungen.',
-    keinVorschlag:
-      'Für diese Mahlzeit gibt es kein passendes Rezept. Das liegt an deiner Ernährungsauswahl, an „Mag ich nicht“ oder daran, dass es für diese Mahlzeit noch keine Rezepte gibt.',
+      'Alle passenden Rezepte stehen in den 14 Tagen davor oder den 6 Tagen danach schon im Plan. Deshalb siehst du Wiederholungen.',
+    /** Ein Text je Grund aus W4. Genannt wird der Filter, der als erster alles ausschließt. */
+    keinVorschlag: {
+      keineZurMahlzeit: 'Für diese Mahlzeit gibt es noch keine Rezepte. Trag eine Notiz ein oder leg ein eigenes Rezept an.',
+      ernaehrung:
+        'Zu deiner Ernährungsauswahl gibt es für diese Mahlzeit kein Rezept. Du kannst sie in den Einstellungen ändern.',
+      magIchNicht:
+        'Alle passenden Rezepte für diese Mahlzeit hast du mit „Mag ich nicht“ ausgeschlossen. In den Einstellungen kannst du das zurücknehmen.',
+    },
     eintragTitel: 'Geplantes Gericht',
     oeffnen: 'Rezept ansehen',
     verschieben: 'Auf einen anderen Tag verschieben',
+    verschiebenFrueher: 'Frühere Tage zeigen',
+    verschiebenSpaeter: 'Spätere Tage zeigen',
+    verschiebenZeitraum: (von: string, bis: string) => `${von} bis ${bis}`,
+    /** Markiert einen Tag, an dem dasselbe Rezept schon im Plan steht (W2 gilt nur für Vorschläge). */
+    schonGeplant: 'schon geplant',
+    schonGeplantTag: (tag: string) => `${tag}, dieses Rezept steht hier schon im Plan`,
+    schonGeplantHinweis: 'An Tagen mit „schon geplant“ steht dieses Rezept bereits im Plan. Verschieben geht trotzdem.',
     personen: 'Personen',
     entfernen: 'Aus dem Plan entfernen',
     gekocht: 'Gekocht',
-    rezeptFehlt: 'Rezept nicht mehr vorhanden',
+    rezeptFehlt: 'Rezept nicht mehr verfügbar',
     wahlTitel: 'Rezept wählen',
     einplanen: 'In die Woche einplanen',
     einplanenTitel: 'Wann möchtest du das kochen?',
@@ -134,6 +176,8 @@ export const de = {
     timer: (minuten: number) => `Timer ${minuten} Min.`,
     quelle: 'Quelle',
     bildHinweis: 'Serviervorschlag, mit KI erzeugt',
+    /** Kurzes Zeichen auf kleinen Rezeptbildern in Listen (S2-5). VoiceOver liest bildHinweis. */
+    bildMarke: 'KI-Bild',
   },
   einkauf: {
     titel: 'Einkaufsliste',
@@ -330,9 +374,10 @@ export const de = {
     personenHinweis:
       'Neue Rezepte und neue Planeinträge starten mit dieser Zahl. Was schon im Plan steht, behält seine Personenzahl.',
     ernaehrung: 'Ernährung',
-    ernaehrungHinweis: 'Vorschläge und die Rezeptliste zeigen nur Passendes.',
+    ernaehrungHinweis: 'Vorschläge, die Rezeptliste und „Aus Rezepten wählen“ zeigen nur Passendes.',
     magIchNicht: 'Mag ich nicht',
     magIchNichtLeer: 'Du hast noch kein Rezept ausgeschlossen.',
+    rezeptNichtVerfuegbar: 'Rezept nicht mehr verfügbar',
     zuruecknehmen: 'Zurücknehmen',
     bilder: 'Rezeptbilder',
     bilderHinweis:

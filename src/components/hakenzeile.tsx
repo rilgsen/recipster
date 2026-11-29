@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
+import { de } from '@/i18n/de';
 
 type Props = {
   titel: string;
@@ -29,7 +30,7 @@ export function Hakenzeile({ titel, zusatz, rechts, aktiv, onPress, streichen = 
           { borderColor: aktiv ? farben.primaer : Basis.textGedaempft },
           aktiv && { backgroundColor: farben.primaer },
         ]}>
-        {aktiv ? <Text style={[styles.haken, { color: farben.aufPrimaer }]}>✓</Text> : null}
+        {aktiv ? <Text style={[styles.haken, { color: farben.aufPrimaer }]}>{de.zeichen.haken}</Text> : null}
       </View>
       <View style={styles.text}>
         <Text style={[styles.titel, aktiv && streichen && styles.erledigt]}>{titel}</Text>
@@ -49,8 +50,8 @@ const styles = StyleSheet.create({
     paddingVertical: Abstand.xs,
   },
   kasten: {
-    width: 26,
-    height: 26,
+    minWidth: 26,
+    minHeight: 26,
     borderRadius: 8,
     borderWidth: 2,
     alignItems: 'center',

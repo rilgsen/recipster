@@ -4,6 +4,7 @@ import { Rezeptbild } from '@/components/rezeptbild';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
+import { mahlzeitName } from '@/lib/begriffe';
 import type { Rezept } from '@/lib/rezepte';
 
 type Props = {
@@ -17,7 +18,7 @@ export function Rezeptkarte({ rezept, onPress, zusatz }: Props) {
   const angaben = [
     de.rezept.minuten(rezept.minuten),
     rezept.naehrwerte ? de.rezept.kcal(rezept.naehrwerte.kcal) : null,
-    rezept.mahlzeit,
+    mahlzeitName(rezept.mahlzeit),
   ].filter(Boolean);
   return (
     <Pressable

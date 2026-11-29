@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Blatt } from '@/components/blatt';
@@ -29,6 +29,8 @@ export function Gekochtblatt({ eintrag, onSchliessen, onFertig, neu }: Props) {
   const [geaendert, setGeaendert] = useState<Record<string, boolean>>({});
 
   const gewaehlt = (id: string, vorgewaehlt: boolean) => geaendert[id] ?? vorgewaehlt;
+  // onFertig verlässt zum Beispiel den Kochmodus. Das darf erst passieren, wenn das Blatt zu ist (iOS).
+  const fertig = useRef(false);
 
   return (
     <Blatt
@@ -37,6 +39,12 @@ export function Gekochtblatt({ eintrag, onSchliessen, onFertig, neu }: Props) {
       onSchliessen={() => {
         setGeaendert({});
         onSchliessen();
+      }}
+      onGeschlossen={() => {
+        if (fertig.current) {
+          fertig.current = false;
+          onFertig?.();
+        }
       }}>
       <Text style={styles.hinweis}>{de.gekocht.hinweis}</Text>
       <View style={styles.chips}>
@@ -68,8 +76,8 @@ export function Gekochtblatt({ eintrag, onSchliessen, onFertig, neu }: Props) {
             });
           }
           setGeaendert({});
+          fertig.current = true;
           onSchliessen();
-          onFertig?.();
         }}
       />
     </Blatt>

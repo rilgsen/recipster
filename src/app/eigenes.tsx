@@ -6,6 +6,7 @@ import { Abschnitt, Chip, Karte, Knopf, Zaehler } from '@/components/bausteine';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
+import { ernaehrungName, mahlzeitName } from '@/lib/begriffe';
 import { importiere } from '@/lib/abruf';
 import {
   erlaubteEinheiten,
@@ -233,7 +234,7 @@ export default function Eigenes() {
         <Text style={styles.label}>{de.eigenes.mahlzeit}</Text>
         <View style={styles.chips}>
           {MAHLZEITEN.map((m) => (
-            <Chip key={m} titel={m} aktiv={m === mahlzeit} onPress={() => setMahlzeit(m)} />
+            <Chip key={m} titel={mahlzeitName(m)} aktiv={m === mahlzeit} onPress={() => setMahlzeit(m)} />
           ))}
         </View>
         <View style={styles.zeile}>
@@ -261,7 +262,7 @@ export default function Eigenes() {
           {ERNAEHRUNGSFORMEN.map((form) => (
             <Chip
               key={form}
-              titel={form}
+              titel={ernaehrungName(form)}
               aktiv={ernaehrung.includes(form)}
               onPress={() =>
                 setErnaehrung((alt) => (alt.includes(form) ? alt.filter((f) => f !== form) : [...alt, form]))
@@ -443,7 +444,7 @@ function Entfernen({ name, onPress }: { name: string; onPress: () => void }) {
       accessibilityLabel={`${de.eigenes.entfernen}: ${name}`}
       hitSlop={10}
       style={styles.weg}>
-      <Text style={styles.wegText}>✕</Text>
+      <Text style={styles.wegText}>{de.zeichen.entfernen}</Text>
     </Pressable>
   );
 }
@@ -507,7 +508,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   nummer: {
-    width: 20,
+    minWidth: 20,
     fontFamily: Schrift.textFett,
     fontSize: 17,
   },

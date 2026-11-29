@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Blatt } from '@/components/blatt';
@@ -7,6 +7,7 @@ import { Chip, Karte, Knopf } from '@/components/bausteine';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
+import { mahlzeitName, schwerpunktName } from '@/lib/begriffe';
 import { type Tag } from '@/lib/datum';
 import { MAHLZEITEN, type Mahlzeit } from '@/lib/rezepte';
 import { vorschlaege, zutatenImVorrat } from '@/lib/vorschlaege';
@@ -74,16 +75,27 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
     schliessen();
   };
 
+  // „Aus Rezepten wählen“ öffnet ein Modal. Das geht auf iOS erst, wenn dieses Blatt ganz zu ist.
+  const danach = useRef<(() => void) | null>(null);
+
   const liste = ergebnis?.rezepte ?? [];
   const aktuell = liste.length ? liste[stelle % liste.length] : null;
 
   return (
-    <Blatt sichtbar={datum !== null} titel={de.woche.blattTitel(tagName)} onSchliessen={schliessen}>
+    <Blatt
+      sichtbar={datum !== null}
+      titel={de.woche.blattTitel(tagName)}
+      onSchliessen={schliessen}
+      onGeschlossen={() => {
+        const weiter = danach.current;
+        danach.current = null;
+        weiter?.();
+      }}>
       <View style={styles.chips} accessibilityLabel={de.woche.mahlzeit}>
         {MAHLZEITEN.map((m) => (
           <Chip
             key={m}
-            titel={m}
+            titel={mahlzeitName(m)}
             aktiv={m === mahlzeit}
             onPress={() => {
               setMahlzeit(m);
@@ -101,10 +113,11 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
             art="neben"
             onPress={() => {
               const ziel = datum;
-              schliessen();
+              const gewaehlt = mahlzeit;
               if (ziel) {
-                router.push({ pathname: '/auswahl', params: { datum: ziel, mahlzeit } });
+                danach.current = () => router.push({ pathname: '/auswahl', params: { datum: ziel, mahlzeit: gewaehlt } });
               }
+              schliessen();
             }}
           />
           <Knopf titel={de.woche.notiz} art="neben" onPress={() => setAnsicht('notiz')} />
@@ -129,7 +142,7 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
                   {[
                     de.rezept.minuten(aktuell.minuten),
                     aktuell.naehrwerte ? de.rezept.kcal(aktuell.naehrwerte.kcal) : null,
-                    ...aktuell.schwerpunkt,
+                    ...aktuell.schwerpunkt.map(schwerpunktName),
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -157,9 +170,13 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
               </View>
             </>
           ) : (
-            <Karte>
-              <Text style={styles.text}>{de.woche.keinVorschlag}</Text>
-            </Karte>
+            <>
+              <Karte>
+                <Text style={styles.text}>{de.woche.keinVorschlag[ergebnis?.grund ?? 'keineZurMahlzeit']}</Text>
+              </Karte>
+              {/* Der Hinweis rät zur Notiz. Sie muss von hier aus erreichbar sein, ohne das Blatt zu schließen. */}
+              <Knopf titel={de.woche.notiz} art="neben" onPress={() => setAnsicht('notiz')} />
+            </>
           )}
         </View>
       ) : null}

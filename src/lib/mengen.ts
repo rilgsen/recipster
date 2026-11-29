@@ -41,8 +41,9 @@ export function portionsfaktor(personen: number, rezeptPortionen: number): numbe
 
 /**
  * Rechnet eine Zutatenzeile auf den Faktor um (Spec Abschnitt 3, Regel M3).
- * Stück wird je Kochvorgang aufgerundet: auf ganze Stück (Ei) oder auf halbe (Zwiebel),
- * je nach Angabe im Katalog. Eine Prise bleibt, wie sie ist.
+ * Stück wird je Zeile aufgerundet, so wie das Rezept die Zeile zeigt: auf ganze Stück (Ei) oder
+ * auf halbe (Zwiebel), je nach Angabe im Katalog. Stehen zwei Zeilen derselben Zutat im Rezept,
+ * wird jede für sich gerundet. Eine Prise bleibt, wie sie ist.
  */
 export function skaliereMenge(
   menge: number,
@@ -97,11 +98,17 @@ const BRUECHE: readonly [number, string][] = [
   [0.75, '¾'],
 ];
 
-export function formatiereZahl(zahl: number): string {
+/**
+ * Zahl als Text. Löffel, Stück und Prise zeigen Viertel und Halbe als Bruch („1 ½“).
+ * Gramm und Milliliter stehen immer dezimal mit Komma („2,5“), weil M1 sie unter 10 mit einer
+ * Nachkommastelle zeigt und die Einkaufsliste mit genau diesem Wert rechnet.
+ */
+export function formatiereZahl(zahl: number, einheit?: Rezepteinheit): string {
   if (Number.isInteger(zahl)) {
     return String(zahl);
   }
-  const bruch = BRUECHE.find(([wert]) => Math.abs((zahl % 1) - wert) < 1e-9);
+  const dezimal = einheit === 'g' || einheit === 'ml';
+  const bruch = dezimal ? undefined : BRUECHE.find(([wert]) => Math.abs((zahl % 1) - wert) < 1e-9);
   if (bruch) {
     return zahl < 1 ? bruch[1] : `${Math.floor(zahl)} ${bruch[1]}`;
   }
@@ -111,7 +118,7 @@ export function formatiereZahl(zahl: number): string {
 /** Text wie „2 Zehen“, „300 g“ oder „1 Prise“. */
 export function formatiereMenge(zutat: Zutat, menge: number, einheit: Rezepteinheit): string {
   const wert = rundeFuerAnzeige(menge, einheit);
-  const zahl = formatiereZahl(wert);
+  const zahl = formatiereZahl(wert, einheit);
   if (einheit === 'Stück') {
     if (zutat.basis_einheit === 'Stück' && zutat.stueck_name) {
       return `${zahl} ${mehrzahlStueckname(zutat.stueck_name, wert)}`;
@@ -139,10 +146,6 @@ export function zutatName(zutat: Zutat, menge: number, einheit: Rezepteinheit): 
   return viele && zutat.name_mehrzahl ? zutat.name_mehrzahl : zutat.name;
 }
 
-/**
- * Menge in der Basiseinheit nach Umrechnung auf die Personenzahl, null bei einer Prise.
- * Gerechnet wird mit der Menge, die das Rezept anzeigt, also nach der Stück-Rundung.
- */
 /** Ob sich die Zeile in die Basiseinheit der Zutat umrechnen lässt. Nach einer Katalogänderung kann das fehlen. */
 export function istUmrechenbar(zutat: Zutat, zeile: Rezeptzutat): boolean {
   try {
@@ -153,6 +156,12 @@ export function istUmrechenbar(zutat: Zutat, zeile: Rezeptzutat): boolean {
   }
 }
 
+/**
+ * Menge einer Zeile in der Basiseinheit nach Umrechnung auf die Personenzahl, null bei Prise und
+ * „nach Geschmack“. Gerechnet wird mit der Menge, die das Rezept in dieser Zeile anzeigt (M1, M3):
+ * Stück je Zeile auf den Katalogschritt aufgerundet, Löffel je Zeile auf Viertel gerundet,
+ * erst danach umgerechnet. Die Einkaufsliste zählt diese Werte zusammen (E2).
+ */
 export function basismengeFuer(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
   return inBasiseinheit(zutat, mengeImRezept(zutat, zeile, faktor), zeile.einheit);
 }
