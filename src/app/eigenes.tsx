@@ -714,7 +714,7 @@ const styles = StyleSheet.create({
     color: Basis.text,
   },
   kurz: {
-    width: 96,
+    minWidth: 96,
   },
   mehrzeilig: {
     minHeight: 72,
@@ -732,8 +732,8 @@ const styles = StyleSheet.create({
     color: Basis.textGedaempft,
   },
   weg: {
-    width: 44,
-    height: 44,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
