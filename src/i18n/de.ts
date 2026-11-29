@@ -172,7 +172,7 @@ export const de = {
         : `${zahl} abgehakte Zutaten bleiben abgehakt, weil die App ihre Menge nicht berechnen kann.`,
     nichtAufListe: 'Abgehakt, aber nicht mehr auf der Liste',
     nichtAufListeHinweis: 'Antippen nimmt den Haken weg.',
-    grundNichtGebraucht: 'Nicht mehr im Plan. Wandert beim Abschluss in den Vorrat.',
+    grundNichtGebraucht: 'Im Zeitraum nicht mehr gebraucht. Wandert beim Abschluss in den Vorrat.',
     grundUnklar: 'Menge lässt sich nicht berechnen. Bleibt abgehakt.',
     grundUnbekannt: 'Diese Zutat gibt es in der App nicht mehr. Bleibt abgehakt.',
     hakenUnklar: 'Ein Teil der Menge lässt sich nicht berechnen. Bleibt beim Abschluss abgehakt.',
@@ -331,6 +331,7 @@ export const de = {
     titel: 'Was ist aufgebraucht?',
     hinweis: 'Aufgebrauchte Zutaten verschwinden aus dem Vorrat und kommen beim nächsten Mal wieder auf die Liste.',
     bestaetigen: 'Bestätigen',
+    keineZutaten: 'Dieses Rezept hat keine Zutaten aus dem Katalog, die der Vorrat kennt. Es gibt nichts auszubuchen.',
   },
   einstellungen: {
     titel: 'Einstellungen',

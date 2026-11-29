@@ -96,7 +96,7 @@ describe('Einkauf abschließen (E4, E5)', () => {
     expect(liste(z, 7)).toEqual([]);
   });
 
-  it('bucht einen abgehakten Posten auch dann, wenn er im gewählten Zeitraum nicht sichtbar ist', () => {
+  it('bucht einen in der 14-Tage-Ansicht abgehakten Posten auch aus der 7-Tage-Ansicht, wo er abgehakt zu sehen ist', () => {
     let z = reduziere(STARTZUSTAND, { typ: 'planHinzu', eintrag: eintrag('p1', 'eier') });
     z = reduziere(z, { typ: 'planHinzu', eintrag: eintrag('p2', 'milch', 10) });
     // Milch wird in der Ansicht für 14 Tage abgehakt, abgeschlossen wird in der Ansicht für 7 Tage.

@@ -314,3 +314,15 @@ describe('Häufig gekauft und eigene Einträge (Codex E6, Gemini H3, de.ts:141)'
     expect(screen.queryByText(de.einkauf.leer)).toBeNull();
   });
 });
+
+describe('Fertig gekocht ohne Katalogzutaten (V2, Gemini H3)', () => {
+  it('erklärt, warum es nichts auszubuchen gibt, statt eine leere Fläche zu zeigen', async () => {
+    await speichereAlt({
+      eigeneRezepte: [eigenes('eigen-f', [], ['1 Becher Schmand'])],
+      plan: [eintrag('p1', 'eigen-f', 0)],
+    });
+    await renderRouter('./src/app', { initialUrl: '/kochen/eigen-f?plan=p1' });
+    await fireEvent.press(await screen.findByText(de.gekocht.knopf, {}, { timeout: 10_000 }));
+    expect(await screen.findByText(de.gekocht.keineZutaten)).toBeTruthy();
+  });
+});
