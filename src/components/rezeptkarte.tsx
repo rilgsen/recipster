@@ -1,9 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Rezeptbild } from '@/components/rezeptbild';
+import { hatRezeptbild, Rezeptbild } from '@/components/rezeptbild';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
+import { mahlzeitName } from '@/lib/begriffe';
 import type { Rezept } from '@/lib/rezepte';
 
 type Props = {
@@ -17,13 +18,16 @@ export function Rezeptkarte({ rezept, onPress, zusatz }: Props) {
   const angaben = [
     de.rezept.minuten(rezept.minuten),
     rezept.naehrwerte ? de.rezept.kcal(rezept.naehrwerte.kcal) : null,
-    rezept.mahlzeit,
+    mahlzeitName(rezept.mahlzeit),
   ].filter(Boolean);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${rezept.titel}, ${angaben.join(', ')}`}
+      // Die Karte ist für VoiceOver ein Element. Der KI-Hinweis des Bildes gehört deshalb in ihr Label (S2-5).
+      accessibilityLabel={[rezept.titel, ...angaben, hatRezeptbild(rezept.id) ? de.rezept.bildHinweis : null]
+        .filter(Boolean)
+        .join(', ')}
       style={({ pressed }) => [styles.karte, pressed && styles.gedrueckt]}>
       <Rezeptbild rezept={rezept} art="klein" />
       <View style={styles.text}>

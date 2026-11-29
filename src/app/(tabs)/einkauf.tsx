@@ -200,7 +200,7 @@ export default function Einkauf() {
                 accessibilityLabel={de.einkauf.entfernen(e.text)}
                 hitSlop={10}
                 style={styles.weg}>
-                <Text style={styles.wegText}>✕</Text>
+                <Text style={styles.wegText}>{de.zeichen.entfernen}</Text>
               </Pressable>
             </View>
           ))}

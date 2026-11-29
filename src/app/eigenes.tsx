@@ -6,6 +6,7 @@ import { Abschnitt, Chip, Karte, Knopf, Zaehler } from '@/components/bausteine';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
+import { ernaehrungName, mahlzeitName } from '@/lib/begriffe';
 import { importiere, type Importergebnis } from '@/lib/abruf';
 import {
   erlaubteEinheiten,
@@ -57,7 +58,7 @@ function zeileAusText(text: string, zutaten: readonly Zutat[]): Zeile {
       schluessel: neueId(),
       text: vorschlag.text,
       zutatId: vorschlag.zutat.id,
-      menge: formatiereZahl(Math.round(vorschlag.menge * 100) / 100),
+      menge: formatiereZahl(Math.round(vorschlag.menge * 100) / 100, vorschlag.einheit),
       einheit: vorschlag.einheit,
     };
   }
@@ -71,7 +72,7 @@ function zeilenAus(rezept: Rezept): Zeile[] {
       text: z.original ?? '',
       zutatId: z.zutat_id,
       // „nach Geschmack“ hat keine Menge. Eine 0 würde sonst im Feld und im freien Text stehen.
-      menge: z.einheit === 'nach Geschmack' ? '' : formatiereZahl(z.menge),
+      menge: z.einheit === 'nach Geschmack' ? '' : formatiereZahl(z.menge, z.einheit),
       einheit: z.einheit,
     })),
     ...(rezept.freie_zutaten ?? []).map((text, stelle) => ({
@@ -379,7 +380,7 @@ export default function Eigenes() {
         <Text style={styles.label}>{de.eigenes.mahlzeit}</Text>
         <View style={styles.chips}>
           {MAHLZEITEN.map((m) => (
-            <Chip key={m} titel={m} aktiv={m === mahlzeit} onPress={() => setMahlzeit(m)} />
+            <Chip key={m} titel={mahlzeitName(m)} aktiv={m === mahlzeit} onPress={() => setMahlzeit(m)} />
           ))}
         </View>
         <View style={styles.zeile}>
@@ -422,7 +423,7 @@ export default function Eigenes() {
           {ERNAEHRUNGSFORMEN.map((form) => (
             <Chip
               key={form}
-              titel={form}
+              titel={ernaehrungName(form)}
               aktiv={ernaehrung.includes(form)}
               onPress={() =>
                 setErnaehrung((alt) => (alt.includes(form) ? alt.filter((f) => f !== form) : [...alt, form]))
@@ -441,7 +442,7 @@ export default function Eigenes() {
             const menge = mengeFuerZuordnung(zerlegeZutat(zeile.text), kandidat);
             aendereZeile(zeile.schluessel, {
               zutatId: kandidat.id,
-              menge: menge ? formatiereZahl(Math.round(menge.menge * 100) / 100) : '',
+              menge: menge ? formatiereZahl(Math.round(menge.menge * 100) / 100, menge.einheit) : '',
               einheit: menge ? menge.einheit : kandidat.basis_einheit,
             });
           };
@@ -650,7 +651,7 @@ function Entfernen({ name, onPress }: { name: string; onPress: () => void }) {
       accessibilityLabel={`${de.eigenes.entfernen}: ${name}`}
       hitSlop={10}
       style={styles.weg}>
-      <Text style={styles.wegText}>✕</Text>
+      <Text style={styles.wegText}>{de.zeichen.entfernen}</Text>
     </Pressable>
   );
 }
@@ -714,7 +715,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   nummer: {
-    width: 20,
+    minWidth: 20,
     fontFamily: Schrift.textFett,
     fontSize: 17,
   },

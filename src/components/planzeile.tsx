@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
+import { mahlzeitName } from '@/lib/begriffe';
 import type { Planeintrag } from '@/lib/zustand';
 import { useDaten } from '@/store/store';
 
@@ -13,7 +14,7 @@ export function Planzeile({ eintrag, onPress }: { eintrag: Planeintrag; onPress:
   const rezept = eintrag.rezeptId ? rezeptNach.get(eintrag.rezeptId) : undefined;
   const titel = rezept?.titel ?? eintrag.notiz ?? de.woche.rezeptFehlt;
   const angaben = [
-    eintrag.mahlzeit,
+    mahlzeitName(eintrag.mahlzeit),
     eintrag.notiz ? de.woche.notizMarke : null,
     rezept ? de.rezept.minuten(rezept.minuten) : null,
     eintrag.rezeptId ? de.woche.portionen(eintrag.portionen) : null,

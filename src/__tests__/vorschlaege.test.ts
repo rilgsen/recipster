@@ -118,7 +118,7 @@ describe('Vorschläge im Wochenplan (S3-2)', () => {
   it('nennt einen Grund, wenn gar nichts passt', () => {
     const ergebnis = vorschlaege(anfrage({ rezepte: [rezept('a')], mahlzeit: 'Snack' }));
     expect(ergebnis.rezepte).toEqual([]);
-    expect(ergebnis.grund).toBe('keinePassenden');
+    expect(ergebnis.grund).toBe('keineZurMahlzeit');
   });
 
   it('füllt mit den mitgelieferten Rezepten eine Woche Abendessen ohne Doppelte', () => {

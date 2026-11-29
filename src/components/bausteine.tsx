@@ -12,9 +12,11 @@ type KnopfProps = {
   deaktiviert?: boolean;
   style?: StyleProp<ViewStyle>;
   hinweis?: string;
+  /** Name für VoiceOver, wenn der Titel nur ein Zeichen ist (zum Beispiel „‹“). */
+  beschriftung?: string;
 };
 
-export function Knopf({ titel, onPress, art = 'haupt', deaktiviert, style, hinweis }: KnopfProps) {
+export function Knopf({ titel, onPress, art = 'haupt', deaktiviert, style, hinweis, beschriftung }: KnopfProps) {
   const farben = useFarben();
   const flaeche =
     art === 'haupt'
@@ -26,6 +28,7 @@ export function Knopf({ titel, onPress, art = 'haupt', deaktiviert, style, hinwe
       onPress={onPress}
       disabled={deaktiviert}
       accessibilityRole="button"
+      accessibilityLabel={beschriftung}
       accessibilityHint={hinweis}
       accessibilityState={{ disabled: Boolean(deaktiviert) }}
       style={({ pressed }) => [
@@ -43,9 +46,11 @@ type ChipProps = {
   titel: string;
   aktiv?: boolean;
   onPress?: () => void;
+  /** Name für VoiceOver, wenn er mehr sagen muss als der sichtbare Titel. */
+  beschriftung?: string;
 };
 
-export function Chip({ titel, aktiv, onPress }: ChipProps) {
+export function Chip({ titel, aktiv, onPress, beschriftung }: ChipProps) {
   const farben = useFarben();
   const inhalt = (
     <Text style={[styles.chipText, { color: aktiv ? farben.aufPrimaer : Basis.text }]}>{titel}</Text>
@@ -60,6 +65,7 @@ export function Chip({ titel, aktiv, onPress }: ChipProps) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={beschriftung}
       accessibilityState={{ selected: Boolean(aktiv) }}
       style={[styles.chip, flaeche]}>
       {inhalt}
@@ -109,9 +115,9 @@ export function Zaehler({ wert, min, max, onAendern, beschriftung }: ZaehlerProp
   };
   return (
     <View style={styles.zaehler} accessibilityLabel={de.zaehler.wert(beschriftung, wert)}>
-      {knopf('−', wert - 1, de.zaehler.weniger(beschriftung))}
+      {knopf(de.zeichen.minus, wert - 1, de.zaehler.weniger(beschriftung))}
       <Text style={styles.zaehlerWert}>{wert}</Text>
-      {knopf('+', wert + 1, de.zaehler.mehr(beschriftung))}
+      {knopf(de.zeichen.plus, wert + 1, de.zaehler.mehr(beschriftung))}
     </View>
   );
 }
@@ -169,8 +175,10 @@ const styles = StyleSheet.create({
     gap: Abstand.m,
   },
   zaehlerKnopf: {
-    width: 44,
-    height: 44,
+    // Mindestmaße statt fester Maße, damit das Zeichen bei großer Schrift nicht abgeschnitten wird (S8-1).
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: Abstand.xs,
     borderRadius: 22,
     borderWidth: 1.5,
     alignItems: 'center',
