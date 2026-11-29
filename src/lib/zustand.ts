@@ -1,4 +1,18 @@
-import type { Tag } from './datum';
+import { alsTag, type Tag } from './datum';
+import type { Einkaufshaken, Kaufzaehler } from './einkauf';
+import {
+  DATENSTAND_EINKAUF,
+  freieZeilenNachAenderung,
+  hakeAb,
+  hakeFreieZeile,
+  leseHaken,
+  leseKaufzaehler,
+  leseZeilen,
+  schliesseEinkaufAb,
+  vorratGesetzt,
+  wandleEinkaufUm,
+} from './einkaufszustand';
+import type { Basiseinheit, Zutat } from './katalog';
 import { begrenzePersonen, begrenzeRezeptportionen } from './mengen';
 import { REZEPTEINHEITEN, type Rezeptzutat } from './katalog';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
@@ -13,19 +27,18 @@ export type Zustand = {
   rezeptstatus: Record<string, Rezeptstatus>;
   plan: Planeintrag[];
   vorrat: Record<string, Vorratseintrag>;
-  /**
-   * Haken an berechneten Posten, nach Zutatenkennung. Gemerkt wird die Menge in der Basiseinheit,
-   * die beim Abhaken auf der Liste stand, null bei einem Posten ohne Menge.
-   */
   /** Fassung des gespeicherten Formats. Ältere Stände werden beim Laden einmal umgewandelt. */
   datenstand: number;
-  einkaufAbgehakt: Record<string, number | null>;
-  /** Bis zu welchem Tag die Liste reichte, als die Zutat abgehakt wurde (Regel E4). */
-  einkaufHakenBis: Record<string, Tag>;
+  /**
+   * Haken an Katalogzutaten, nach Zutatenkennung (Regel E4): die Menge, die beim Abhaken auf der Liste
+   * stand, ihre Basiseinheit und bis zu welchem Tag die Liste reichte. Haken an freien Zeilen stehen
+   * am Planeintrag (`freiAbgehakt`).
+   */
+  einkaufHaken: Record<string, Einkaufshaken>;
   /** Einträge von Hand. Sie überstehen jede Neuberechnung. */
   einkaufHand: Handeintrag[];
-  /** Wie oft etwas gekauft wurde, für „Häufig gekauft“. Schlüssel ist der Name in Kleinbuchstaben. */
-  kaufzaehler: Record<string, { name: string; zahl: number }>;
+  /** Wie oft etwas gekauft wurde, für „Häufig gekauft“ (siehe `Kaufzaehler` in einkauf.ts). */
+  kaufzaehler: Kaufzaehler;
   /**
    * Laufende Kochtimer (Regel K2): mehrere gleichzeitig, höchstens einer je Rezept und Schritt.
    * Gespeichert wird die Endzeit, nicht die Restzeit.
@@ -65,9 +78,10 @@ export type Planeintrag = {
   portionen: number;
   gekocht: boolean;
   /**
-   * Freie Zutatenzeilen eines eigenen Rezepts, die schon eingekauft sind (Regel E7),
-   * als Kennung aus Stelle und Text, zum Beispiel „0:1 Becher Schmand“.
+   * Freie Zutatenzeilen eines eigenen Rezepts (Regel E7), als Kennung der Zeile (siehe
+   * `freieZeilenIds`). Eine Zeile ist offen, abgehakt oder eingekauft, nie zwei davon zugleich.
    */
+  freiAbgehakt?: string[];
   freiErledigt?: string[];
 };
 
@@ -88,8 +102,11 @@ export type Rezeptstatus = {
   zuletztGekocht?: string;
 };
 
-/** 2: Freie Zeilen werden über Stelle und Text gemerkt („0:1 Becher Schmand“), nicht mehr nur über den Text. */
-const DATENSTAND = 2;
+/**
+ * 2: Freie Zeilen werden über Stelle und Text gemerkt („0:1 Becher Schmand“), nicht mehr nur über den Text.
+ * 3: Haken mit Einheit und eigenem Ende in `einkaufHaken`, freie Haken am Planeintrag, Kaufzähler nach Kennung.
+ */
+const DATENSTAND = DATENSTAND_EINKAUF;
 
 export const STARTZUSTAND: Zustand = {
   version: 1,
@@ -98,8 +115,7 @@ export const STARTZUSTAND: Zustand = {
   plan: [],
   vorrat: {},
   datenstand: DATENSTAND,
-  einkaufAbgehakt: {},
-  einkaufHakenBis: {},
+  einkaufHaken: {},
   einkaufHand: [],
   kaufzaehler: {},
   timer: [],
@@ -116,17 +132,21 @@ export type Aktion =
   | { typ: 'planEntfernen'; id: string }
   | { typ: 'planVerschieben'; id: string; datum: Tag; mahlzeit?: Mahlzeit }
   | { typ: 'planPortionen'; id: string; portionen: number }
-  | { typ: 'einkaufHaken'; zutatId: string; aktiv: boolean; menge: number | null; bis?: Tag }
+  | { typ: 'einkaufHaken'; zutatId: string; aktiv: boolean; menge: number | null; einheit?: Basiseinheit; bis: Tag }
+  | { typ: 'einkaufFreiHaken'; planId: string; zeile: string; aktiv: boolean }
   | { typ: 'einkaufHandHinzu'; id: string; text: string }
   | { typ: 'einkaufHandHaken'; id: string; aktiv: boolean }
   | { typ: 'einkaufHandEntfernen'; id: string }
   | {
+      /** Was gebucht wird, leitet der Reducer aus dem aktuellen Zustand ab (Regel E5). */
       typ: 'einkaufAbschliessen';
+      /** Zeitraum der Liste, die der Nutzer sah. */
       heute: Tag;
-      gekauft: { zutatId: string; name: string }[];
-      freiGekauft?: { planId: string; zeile: string; text?: string }[];
-      /** Haken, die stehen bleiben, weil der Posten nur zum Teil gekauft ist (Regel E5). */
-      behalten?: string[];
+      bis: Tag;
+      /** Tag des Kaufs, beim Tippen frisch bestimmt. */
+      kaufdatum: Tag;
+      rezeptNach: ReadonlyMap<string, Rezept>;
+      katalog: ReadonlyMap<string, Zutat>;
     }
   | { typ: 'eigenesRezeptSpeichern'; rezept: Rezept }
   | { typ: 'eigenesRezeptLoeschen'; id: string }
@@ -190,22 +210,10 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
           e.id === aktion.id ? { ...e, portionen: begrenzePersonen(aktion.portionen) } : e
         ),
       };
-    case 'einkaufHaken': {
-      const abgehakt = { ...zustand.einkaufAbgehakt };
-      const hakenBis = { ...zustand.einkaufHakenBis };
-      if (aktion.aktiv) {
-        abgehakt[aktion.zutatId] = aktion.menge;
-        // Der Haken reicht so weit wie die weiteste Liste, auf der er gesetzt wurde.
-        const bisher = hakenBis[aktion.zutatId];
-        if (aktion.bis && (!bisher || bisher < aktion.bis)) {
-          hakenBis[aktion.zutatId] = aktion.bis;
-        }
-      } else {
-        delete abgehakt[aktion.zutatId];
-        delete hakenBis[aktion.zutatId];
-      }
-      return { ...zustand, einkaufAbgehakt: abgehakt, einkaufHakenBis: hakenBis };
-    }
+    case 'einkaufHaken':
+      return hakeAb(zustand, aktion);
+    case 'einkaufFreiHaken':
+      return hakeFreieZeile(zustand, aktion);
     case 'einkaufHandHinzu': {
       const text = aktion.text.trim();
       if (!text || zustand.einkaufHand.some((e) => e.id === aktion.id)) {
@@ -223,64 +231,22 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
       };
     case 'einkaufHandEntfernen':
       return { ...zustand, einkaufHand: zustand.einkaufHand.filter((e) => e.id !== aktion.id) };
-    case 'einkaufAbschliessen': {
-      const vorrat = { ...zustand.vorrat };
-      const kaufzaehler = { ...zustand.kaufzaehler };
-      const zaehle = (name: string) => {
-        const schluessel = name.toLowerCase();
-        kaufzaehler[schluessel] = { name, zahl: (kaufzaehler[schluessel]?.zahl ?? 0) + 1 };
-      };
-      for (const kauf of aktion.gekauft) {
-        vorrat[kauf.zutatId] = { vorhanden: true, gekauftAm: aktion.heute };
-        zaehle(kauf.name);
-      }
-      for (const eintrag of zustand.einkaufHand) {
-        if (eintrag.abgehakt) {
-          zaehle(eintrag.text);
-        }
-      }
-      const frei = aktion.freiGekauft ?? [];
-      for (const zeile of frei) {
-        if (zeile.text) {
-          zaehle(zeile.text);
-        }
-      }
-      return {
-        ...zustand,
-        plan:
-          frei.length === 0
-            ? zustand.plan
-            : zustand.plan.map((e) => {
-                const texte = frei.filter((f) => f.planId === e.id).map((f) => f.zeile);
-                return texte.length === 0
-                  ? e
-                  : { ...e, freiErledigt: [...new Set([...(e.freiErledigt ?? []), ...texte])] };
-              }),
-        vorrat,
-        kaufzaehler,
-        einkaufAbgehakt: Object.fromEntries(
-          (aktion.behalten ?? [])
-            .filter((schluessel) => schluessel in zustand.einkaufAbgehakt)
-            .map((schluessel) => [schluessel, zustand.einkaufAbgehakt[schluessel]])
-        ),
-        einkaufHakenBis: Object.fromEntries(
-          (aktion.behalten ?? [])
-            .filter((schluessel) => schluessel in zustand.einkaufAbgehakt && schluessel in zustand.einkaufHakenBis)
-            .map((schluessel) => [schluessel, zustand.einkaufHakenBis[schluessel]])
-        ),
-        einkaufHand: zustand.einkaufHand.filter((e) => !e.abgehakt),
-      };
-    }
+    case 'einkaufAbschliessen':
+      return schliesseEinkaufAb(zustand, aktion, EIGEN_PRAEFIX);
     case 'vorratSetzen':
-      return {
-        ...zustand,
-        vorrat: {
-          ...zustand.vorrat,
-          [aktion.zutatId]: aktion.vorhanden
-            ? { vorhanden: true, ...(aktion.heute ? { gekauftAm: aktion.heute } : {}) }
-            : { vorhanden: false },
+      return vorratGesetzt(
+        {
+          ...zustand,
+          vorrat: {
+            ...zustand.vorrat,
+            [aktion.zutatId]: aktion.vorhanden
+              ? { vorhanden: true, ...(aktion.heute ? { gekauftAm: aktion.heute } : {}) }
+              : { vorhanden: false },
+          },
         },
-      };
+        aktion.zutatId,
+        aktion.vorhanden
+      );
     case 'gekocht': {
       const eintrag = zustand.plan.find((e) => e.id === aktion.planId);
       if (!eintrag) {
@@ -322,9 +288,12 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         return zustand;
       }
       const ohne = zustand.eigeneRezepte.filter((r) => r.id !== rezept.id);
+      const alt = zustand.eigeneRezepte.find((r) => r.id === rezept.id);
       // Timer hängen an der Stelle des Schritts. Nach einer Änderung passen sie nicht mehr sicher.
       return {
         ...zustand,
+        // Kaufstatus freier Zeilen hängt an ihrer Kennung, nicht an ihrer Stelle (Regel E7).
+        plan: alt ? freieZeilenNachAenderung(zustand.plan, rezept.id, alt, rezept) : zustand.plan,
         eigeneRezepte: [...ohne, rezept],
         timer: zustand.timer.filter((t) => t.rezeptId !== rezept.id),
       };
@@ -332,9 +301,12 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
     case 'eigenesRezeptLoeschen': {
       const rezeptstatus = { ...zustand.rezeptstatus };
       delete rezeptstatus[aktion.id];
+      const alt = zustand.eigeneRezepte.find((r) => r.id === aktion.id);
       return {
         ...zustand,
         rezeptstatus,
+        // Der Planeintrag bleibt als „nicht mehr verfügbar“, seine freien Haken verfallen (Regel E7).
+        plan: alt ? freieZeilenNachAenderung(zustand.plan, aktion.id, alt, undefined) : zustand.plan,
         eigeneRezepte: zustand.eigeneRezepte.filter((r) => r.id !== aktion.id),
         timer: zustand.timer.filter((t) => t.rezeptId !== aktion.id),
       };
@@ -352,8 +324,13 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
  * Macht aus gespeicherten Daten einen gültigen Zustand. Unbekanntes oder Kaputtes
  * wird durch Startwerte ersetzt, bekannte Teile bleiben erhalten.
  */
-export function ausGespeichertem(roh: unknown): Zustand {
-  return mitZeilenkennungen(leseGespeichertes(roh));
+export function ausGespeichertem(roh: unknown, heute: Tag = alsTag(new Date())): Zustand {
+  const alt = roh && typeof roh === 'object' && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
+  const v2 = mitZeilenkennungen(leseGespeichertes(roh), {
+    einkaufAbgehakt: alt.einkaufAbgehakt,
+    einkaufHakenBis: alt.einkaufHakenBis,
+  });
+  return wandleEinkaufUm(v2.zustand, v2.alt, heute);
 }
 
 /**
@@ -361,9 +338,11 @@ export function ausGespeichertem(roh: unknown): Zustand {
  * Heute gehört die Stelle der Zeile dazu („0:1 Becher Schmand“), damit zwei gleichlautende Zeilen
  * getrennte Haken haben. Ein alter Eintrag gilt für jede Zeile mit diesem Text, so wie früher.
  */
-function mitZeilenkennungen(zustand: Zustand): Zustand {
-  if (zustand.datenstand >= DATENSTAND) {
-    return zustand;
+type AlteHaken = { einkaufAbgehakt?: unknown; einkaufHakenBis?: unknown };
+
+function mitZeilenkennungen(zustand: Zustand, alt: AlteHaken): { zustand: Zustand; alt: AlteHaken } {
+  if (zustand.datenstand >= 2) {
+    return { zustand, alt };
   }
   const zeilenVon = (rezeptId: string | undefined) =>
     (zustand.eigeneRezepte.find((r) => r.id === rezeptId)?.freie_zutaten ?? []).map((text, index) => ({
@@ -387,8 +366,10 @@ function mitZeilenkennungen(zustand: Zustand): Zustand {
     const zeilen = zeilenVon(e.rezeptId);
     return { ...e, freiErledigt: [...new Set(e.freiErledigt.flatMap((eintrag) => neu(eintrag, zeilen)))] };
   });
-  const einkaufAbgehakt: Record<string, number | null> = {};
-  for (const [schluessel, wert] of Object.entries(zustand.einkaufAbgehakt)) {
+  const einkaufAbgehakt: Record<string, unknown> = {};
+  const alteHaken =
+    alt.einkaufAbgehakt && typeof alt.einkaufAbgehakt === 'object' ? (alt.einkaufAbgehakt as Record<string, unknown>) : {};
+  for (const [schluessel, wert] of Object.entries(alteHaken)) {
     const eintrag = schluessel.startsWith('frei:')
       ? zustand.plan.find((e) => schluessel.startsWith(`frei:${e.id}:`))
       : undefined;
@@ -401,7 +382,7 @@ function mitZeilenkennungen(zustand: Zustand): Zustand {
       einkaufAbgehakt[vorn + kennung] = wert;
     }
   }
-  return { ...zustand, plan, einkaufAbgehakt, datenstand: DATENSTAND };
+  return { zustand: { ...zustand, plan, datenstand: 2 }, alt: { ...alt, einkaufAbgehakt } };
 }
 
 function leseGespeichertes(roh: unknown): Zustand {
@@ -451,35 +432,14 @@ function leseGespeichertes(roh: unknown): Zustand {
         typeof eintrag.gekauftAm === 'string' && TAG_MUSTER.test(eintrag.gekauftAm) ? eintrag.gekauftAm : undefined;
       return { vorhanden: Boolean(eintrag.vorhanden), ...(gekauftAm ? { gekauftAm } : {}) };
     }),
-    einkaufAbgehakt:
-      daten.einkaufAbgehakt && typeof daten.einkaufAbgehakt === 'object'
-        ? Object.fromEntries(
-            Object.entries(daten.einkaufAbgehakt as Record<string, unknown>).filter(
-              (paar): paar is [string, number | null] =>
-                paar[1] === null || (typeof paar[1] === 'number' && Number.isFinite(paar[1]) && paar[1] >= 0)
-            )
-          )
-        : {},
-    einkaufHakenBis: eintraege(daten.einkaufHakenBis, (wert) =>
-      typeof wert === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(wert) ? wert : null
-    ),
+    // Ältere Stände (Datenstand unter 3) wandelt wandleEinkaufUm danach um.
+    einkaufHaken: leseHaken(daten.einkaufHaken, undefined),
     einkaufHand: Array.isArray(daten.einkaufHand)
       ? daten.einkaufHand
           .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())
           .map((e) => ({ id: e.id, text: e.text, abgehakt: Boolean(e.abgehakt) }))
       : [],
-    kaufzaehler: eintraege(daten.kaufzaehler, (wert): { name: string; zahl: number } | null => {
-      const eintrag = wert as { name?: unknown; zahl?: unknown } | null;
-      return eintrag &&
-        typeof eintrag === 'object' &&
-        typeof eintrag.name === 'string' &&
-        eintrag.name.trim() &&
-        typeof eintrag.zahl === 'number' &&
-        Number.isFinite(eintrag.zahl) &&
-        eintrag.zahl > 0
-        ? { name: eintrag.name, zahl: eintrag.zahl }
-        : null;
-    }),
+    kaufzaehler: leseKaufzaehler(daten.kaufzaehler, typeof daten.datenstand === 'number' ? daten.datenstand : 1),
     timer: Array.isArray(daten.timer)
       ? daten.timer
           .filter(
@@ -556,9 +516,8 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     ...(rezeptId ? { rezeptId } : { notiz }),
     portionen: begrenzePersonen(typeof e.portionen === 'number' ? e.portionen : 2),
     gekocht: Boolean(e.gekocht),
-    ...(Array.isArray(e.freiErledigt) && e.freiErledigt.length > 0
-      ? { freiErledigt: e.freiErledigt.filter((t): t is string => typeof t === 'string') }
-      : {}),
+    ...(leseZeilen(e.freiAbgehakt) ? { freiAbgehakt: leseZeilen(e.freiAbgehakt) } : {}),
+    ...(leseZeilen(e.freiErledigt) ? { freiErledigt: leseZeilen(e.freiErledigt) } : {}),
   };
 }
 

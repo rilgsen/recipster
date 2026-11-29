@@ -9,7 +9,7 @@ import { useFarben } from '@/hooks/use-farben';
 import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
 import { plusTage } from '@/lib/datum';
-import { berechneEinkaufsliste } from '@/lib/einkauf';
+import { einkaufsstand } from '@/lib/einkauf';
 import { baldAufbrauchen, istVorhanden } from '@/lib/vorrat';
 import { useDaten, useStore } from '@/store/store';
 
@@ -23,18 +23,21 @@ export default function Vorrat() {
   const { rezeptNach, katalog } = useDaten();
   const { zustand, aktion } = useStore();
 
+  // Dieselbe Frist je Zutat wie auf der Einkaufsliste (Regeln E4 und V1): Eine Zutat, deren Rest aus
+  // einem 14-Tage-Haken auf der 7-Tage-Liste steht, steht auch hier.
   const gebraucht = useMemo(
     () =>
-      berechneEinkaufsliste({
+      einkaufsstand({
         plan: zustand.plan,
         rezeptNach,
         katalog,
         vorrat: zustand.vorrat,
         von: heute,
         bis: plusTage(heute, tage - 1),
+        haken: zustand.einkaufHaken,
         mitVorhandenen: true,
-      }),
-    [zustand.plan, zustand.vorrat, rezeptNach, katalog, heute, tage]
+      }).posten,
+    [zustand.plan, zustand.vorrat, zustand.einkaufHaken, rezeptNach, katalog, heute, tage]
   );
   const gebrauchtIds = new Set(gebraucht.map((p) => p.zutat.id));
   const sonst = Object.entries(zustand.vorrat)

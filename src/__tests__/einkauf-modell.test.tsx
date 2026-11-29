@@ -190,7 +190,8 @@ describe('Lücken je Zutat statt längster Frist aller Haken (Codex E5)', () => 
       // Ein Ei in Esslöffeln lässt sich nicht umrechnen: Der Bedarf an Tag 10 ist unklar.
       eigeneRezepte: [eigenes('eigen-gap', [{ zutat_id: 'ei', menge: 1, einheit: 'EL' }])],
       plan: [eintrag('p1', OMELETT, 0, 1), eintrag('p2', 'eigen-gap', 10), eintrag('p3', LACHS, 12)],
-      einkaufAbgehakt: { ei: 1, lachsfilet: 2 },
+      // Beide Haken decken den angezeigten Bedarf.
+      einkaufAbgehakt: { ei: 10, lachsfilet: 10_000 },
       einkaufHakenBis: { ei: plusTage(HEUTE, 6), lachsfilet: plusTage(HEUTE, 13) },
     });
     await renderRouter('./src/app', { initialUrl: '/einkauf' });

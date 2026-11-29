@@ -1,9 +1,22 @@
 import { tageZwischen, type Tag } from './datum';
-import type { Basiseinheit, Rezeptzutat, Zutat } from './katalog';
-import { basismengeFuer, portionsfaktor } from './mengen';
+import { ohneMenge, type Basiseinheit, type Rezeptzutat, type Zutat } from './katalog';
+import { basismengeFuer, portionsfaktor, rundeFuerAnzeige } from './mengen';
 import type { Rezept } from './rezepte';
 import { istVorhanden } from './vorrat';
-import type { Planeintrag, Vorratseintrag } from './zustand';
+import type { Handeintrag, Planeintrag, Vorratseintrag } from './zustand';
+
+/**
+ * Einkaufsliste, Haken und Abschluss (Spec Abschnitt 3, Regeln E1 bis E7).
+ *
+ * Das Modell in einem Satz: Gespeichert werden nur Haken, die Liste wird jedes Mal neu berechnet,
+ * und `einkaufsstand` ist die einzige Stelle, die aus beidem ableitet, was der Nutzer sieht und was
+ * „Einkauf abschließen“ bucht. Bildschirm und Reducer rufen dieselbe Funktion auf. Daraus folgen
+ * zwei Zusagen, die Tests festhalten:
+ * - Jeder gespeicherte Haken ist auf der Liste sichtbar, entweder am Posten oder im Abschnitt
+ *   „Abgehakt, aber nicht mehr auf der Liste“. Es gibt keine unsichtbaren Haken.
+ * - Gebucht wird genau, was dort abgehakt steht, außer der Bedarf ist unklar. Ein zweiter Abschluss
+ *   findet keine Haken mehr und bucht nichts.
+ */
 
 export const ABTEILUNGEN = [
   'Gemüse',
@@ -19,9 +32,15 @@ export const ABTEILUNGEN = [
 
 export type Posten = {
   zutat: Zutat;
-  /** Summe in der Basiseinheit. null, wenn die Zutat nur als Prise gebraucht wird. */
+  /**
+   * Bedarf in der Basiseinheit, so wie die Liste ihn zeigt (Regel E2): Stück auf ganze Stück
+   * aufgerundet, g und ml ungerundet summiert und dann nach M1 gerundet. null, wenn die Zutat nur
+   * als Prise oder „nach Geschmack“ gebraucht wird.
+   */
   menge: number | null;
   einheit: Basiseinheit;
+  /** true, wenn neben der Menge noch ein Rezept die Zutat ohne Menge braucht (Prise, nach Geschmack). */
+  auchOhneMenge: boolean;
   /** Titel der Rezepte, die diese Zutat brauchen. */
   rezepte: string[];
 };
@@ -38,21 +57,37 @@ export type Einkaufsanfrage = {
 };
 
 /**
- * Berechnet die Einkaufsliste aus dem Plan (Spec Abschnitt 3):
- * gleiche Zutaten werden in der Basiseinheit zusammengezählt, Vorhandenes fehlt,
- * sortiert wird nach Abteilung und Name. Gekochte Gerichte zählen nicht mehr.
- * Summiert werden die Mengen, die die Rezepte anzeigen (je Kochvorgang gerundet),
- * erst die Summe wird auf ganze Stück aufgerundet, weil man ganze Stück kauft.
+ * Die Rechenbasis der Liste (Regeln E2 und E4): die Menge, die die Liste anzeigt.
+ * Stück auf ganze Stück aufgerundet, g und ml nach M1 (ab 10 ganze Zahl, darunter eine Nachkommastelle).
+ * Haken merken sich diesen Wert, und der offene Rest ist die Differenz zweier solcher Werte.
+ * So öffnet ein Bedarf, der in der Anzeige gleich bleibt, nie einen Rest.
+ */
+export function listenmenge(menge: number, einheit: Basiseinheit): number {
+  if (menge <= 0) {
+    return 0;
+  }
+  if (einheit === 'Stück') {
+    return Math.ceil(menge - 1e-9);
+  }
+  return rundeFuerAnzeige(menge, einheit);
+}
+
+function imZeitraum(eintrag: Planeintrag, von: Tag, bis: Tag): boolean {
+  return tageZwischen(von, eintrag.datum) >= 0 && tageZwischen(eintrag.datum, bis) >= 0;
+}
+
+/**
+ * Berechnet die Einkaufsliste aus dem Plan (Regeln E1 bis E3): gleiche Zutaten werden in der
+ * Basiseinheit zusammengezählt, Vorhandenes fehlt, sortiert wird nach Abteilung und Name.
+ * Gekochte Gerichte und Notizen zählen nicht. Summiert werden die Mengen, die die Rezepte anzeigen
+ * (je Zeile nach M3 gerundet, Löffel auf Viertel), erst die Summe wird nach `listenmenge` gerundet.
  */
 export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
   const { plan, rezeptNach, katalog, vorrat, von, bis } = anfrage;
-  const summe = new Map<string, Posten>();
+  const summe = new Map<string, { posten: Posten; roh: number | null }>();
 
   for (const eintrag of plan) {
-    if (eintrag.gekocht || !eintrag.rezeptId) {
-      continue;
-    }
-    if (tageZwischen(von, eintrag.datum) < 0 || tageZwischen(eintrag.datum, bis) < 0) {
+    if (eintrag.gekocht || !eintrag.rezeptId || !imZeitraum(eintrag, von, bis)) {
       continue;
     }
     const rezept = rezeptNach.get(eintrag.rezeptId);
@@ -70,27 +105,29 @@ export function berechneEinkaufsliste(anfrage: Einkaufsanfrage): Posten[] {
         // Steht in nichtBerechenbar und wird dem Nutzer genannt, statt die ganze Liste abzubrechen.
         continue;
       }
-      const posten = summe.get(zutat.id) ?? { zutat, menge: null, einheit: zutat.basis_einheit, rezepte: [] };
+      const bisher = summe.get(zutat.id) ?? {
+        posten: { zutat, menge: null, einheit: zutat.basis_einheit, auchOhneMenge: false, rezepte: [] },
+        roh: null,
+      };
       if (basis) {
-        posten.menge = (posten.menge ?? 0) + basis.menge;
+        bisher.roh = (bisher.roh ?? 0) + basis.menge;
+      } else if (ohneMenge(zeile.einheit)) {
+        bisher.posten.auchOhneMenge = true;
       }
-      if (!posten.rezepte.includes(rezept.titel)) {
-        posten.rezepte.push(rezept.titel);
+      if (!bisher.posten.rezepte.includes(rezept.titel)) {
+        bisher.posten.rezepte.push(rezept.titel);
       }
-      summe.set(zutat.id, posten);
+      summe.set(zutat.id, bisher);
     }
   }
 
   return [...summe.values()]
-    .filter((posten) => anfrage.mitVorhandenen || !istVorhanden(posten.zutat, vorrat))
-    .map((posten) => ({
+    .filter(({ posten }) => anfrage.mitVorhandenen || !istVorhanden(posten.zutat, vorrat))
+    .map(({ posten, roh }) => ({
       ...posten,
-      menge:
-        posten.menge === null
-          ? null
-          : posten.einheit === 'Stück'
-            ? Math.ceil(posten.menge - 1e-9)
-            : posten.menge,
+      menge: roh === null ? null : listenmenge(roh, posten.einheit),
+      // Nur ein Hinweis, wenn es auch eine Menge gibt. Ohne Menge zeigt der Posten ohnehin „nach Bedarf“.
+      auchOhneMenge: roh !== null && posten.auchOhneMenge,
     }))
     .sort(nachAbteilungUndName);
 }
@@ -104,52 +141,6 @@ function nachAbteilungUndName(a: Posten, b: Posten): number {
   return rang(a.zutat.abteilung) - rang(b.zutat.abteilung) || a.zutat.name.localeCompare(b.zutat.name, 'de');
 }
 
-/** Bis zu welchem Tag die Liste reichte, als die Zutat abgehakt wurde. */
-export type Hakenhorizont = Readonly<Record<string, Tag>>;
-
-/** Der späteste Tag, bis zu dem ein Haken reicht, mindestens `bis`. */
-export function weitesterHorizont(bis: Tag, haken: Haken, horizont: Hakenhorizont): Tag {
-  let weit = bis;
-  for (const schluessel of Object.keys(haken)) {
-    const tag = horizont[schluessel];
-    if (tag && tageZwischen(weit, tag) > 0) {
-      weit = tag;
-    }
-  }
-  return weit;
-}
-
-/**
- * Die Einkaufsliste des gewählten Zeitraums. Für abgehakte Zutaten zählt der Zeitraum, in dem sie
- * abgehakt wurden, wenn er weiter reicht (Regel E4): Wer in der 14-Tage-Ansicht drei von vier Eiern
- * abgehakt hat, sieht das vierte Ei auch in der 7-Tage-Ansicht als offen. So kann ein Wechsel des
- * Zeitraums keinen offenen Rest verstecken. Termine jenseits dieses Zeitraums zählen nicht.
- */
-export function berechneListeMitHaken(
-  anfrage: Einkaufsanfrage,
-  haken: Haken,
-  horizont: Hakenhorizont
-): Listenposten[] {
-  const liste = new Map(berechneEinkaufsliste(anfrage).map((p) => [p.zutat.id, p]));
-  const weiter = new Map<Tag, string[]>();
-  for (const schluessel of Object.keys(haken)) {
-    const tag = horizont[schluessel];
-    if (tag && tageZwischen(anfrage.bis, tag) > 0) {
-      weiter.set(tag, [...(weiter.get(tag) ?? []), schluessel]);
-    }
-  }
-  for (const [tag, schluessel] of weiter) {
-    const weit = new Map(berechneEinkaufsliste({ ...anfrage, bis: tag }).map((p) => [p.zutat.id, p]));
-    for (const id of schluessel) {
-      const posten = weit.get(id);
-      if (posten) {
-        liste.set(id, posten);
-      }
-    }
-  }
-  return mitHaken([...liste.values()].sort(nachAbteilungUndName), haken);
-}
-
 function sichereBasismenge(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
   try {
     return basismengeFuer(zutat, zeile, faktor);
@@ -157,6 +148,18 @@ function sichereBasismenge(zutat: Zutat, zeile: Rezeptzutat, faktor: number) {
     return 'unberechenbar' as const;
   }
 }
+
+/** Ein Haken an einer Katalogzutat (Regel E4). */
+export type Einkaufshaken = {
+  /** Die Menge, die beim Abhaken auf der Liste stand (siehe `listenmenge`). null bei einem Posten ohne Menge. */
+  menge: number | null;
+  /** Basiseinheit der Zutat beim Abhaken. Ändert ein Katalogupdate sie, ist die Menge nicht mehr vergleichbar. */
+  einheit?: Basiseinheit;
+  /** Bis zu welchem Tag die Liste beim Abhaken reichte. */
+  bis: Tag;
+};
+
+export type Haken = Readonly<Record<string, Einkaufshaken>>;
 
 export type Luecke = {
   schluessel: string;
@@ -175,10 +178,7 @@ export type Luecke = {
 export function nichtBerechenbar(anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezeptNach' | 'katalog' | 'von' | 'bis'>): Luecke[] {
   const liste = new Map<string, Luecke>();
   for (const eintrag of anfrage.plan) {
-    if (eintrag.gekocht || !eintrag.rezeptId) {
-      continue;
-    }
-    if (tageZwischen(anfrage.von, eintrag.datum) < 0 || tageZwischen(eintrag.datum, anfrage.bis) < 0) {
+    if (eintrag.gekocht || !eintrag.rezeptId || !imZeitraum(eintrag, anfrage.von, anfrage.bis)) {
       continue;
     }
     const rezept = anfrage.rezeptNach.get(eintrag.rezeptId);
@@ -196,26 +196,46 @@ export function nichtBerechenbar(anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezept
   return [...liste.values()];
 }
 
+/**
+ * Stabile Kennungen der freien Zeilen eines eigenen Rezepts (Regel E7). Der Editor vergibt sie
+ * und behält sie über jede Bearbeitung (Feld `freie_ids`). Fehlt das Feld, gilt „Stelle:Text“,
+ * bei gleicher Kennung mit Zusatz „#2“, „#3“. Das ist das Format, unter dem ältere Stände den
+ * Kaufstatus gemerkt haben, deshalb braucht es dafür keine Umwandlung.
+ */
+export function freieZeilenIds(rezept: Pick<Rezept, 'freie_zutaten'> & { freie_ids?: readonly string[] }): string[] {
+  const texte = rezept.freie_zutaten ?? [];
+  const vorhanden = rezept.freie_ids;
+  if (vorhanden && vorhanden.length === texte.length && new Set(vorhanden).size === vorhanden.length) {
+    return [...vorhanden];
+  }
+  const vergeben = new Set<string>();
+  return texte.map((text, index) => {
+    const basis = `${index}:${text}`;
+    let id = basis;
+    for (let nummer = 2; vergeben.has(id); nummer += 1) {
+      id = `${basis}#${nummer}`;
+    }
+    vergeben.add(id);
+    return id;
+  });
+}
+
 export type FreierPosten = {
+  /** Eindeutig auf der Liste: Planeintrag und Zeile. */
   schluessel: string;
   planId: string;
-  /** Kennung der Zeile im Rezept: Stelle und Text. Zwei gleichlautende Zeilen bleiben so getrennt. */
+  /** Kennung der Zeile im Rezept (siehe `freieZeilenIds`). */
   zeile: string;
   text: string;
   rezept: string;
+  abgehakt: boolean;
 };
 
-/** So beginnt der Schlüssel eines Hakens an einer freien Zeile. */
-export const FREI_VORSATZ = 'frei:';
-
-/** Kennung einer freien Zutatenzeile innerhalb ihres Rezepts. */
-export function freieZeile(index: number, text: string): string {
-  return `${index}:${text}`;
-}
-
 /**
- * Freie Zutatenzeilen eigener Rezepte im Zeitraum (Regel E7). Sie stehen als Text auf der Liste,
- * werden nicht zusammengezählt und nicht mit dem Vorrat abgeglichen.
+ * Freie Zutatenzeilen eigener Rezepte (Regel E7). Sie stehen als Text auf der Liste, werden nicht
+ * zusammengezählt und nicht mit dem Vorrat abgeglichen. Auf der Liste steht eine Zeile, wenn ihr
+ * Planeintrag im Zeitraum liegt, oder wenn sie abgehakt ist, egal wann ihr Planeintrag liegt. So kann
+ * ein Wechsel des Zeitraums keinen Haken verstecken. Eingekaufte Zeilen und gekochte Einträge fehlen.
  */
 export function freiePosten(
   anfrage: Pick<Einkaufsanfrage, 'plan' | 'rezeptNach'> & { von?: Tag; bis?: Tag }
@@ -225,103 +245,183 @@ export function freiePosten(
     if (eintrag.gekocht || !eintrag.rezeptId) {
       continue;
     }
-    if (anfrage.von && tageZwischen(anfrage.von, eintrag.datum) < 0) {
-      continue;
-    }
-    if (anfrage.bis && tageZwischen(eintrag.datum, anfrage.bis) < 0) {
-      continue;
-    }
     const rezept = anfrage.rezeptNach.get(eintrag.rezeptId);
-    (rezept?.freie_zutaten ?? []).forEach((text, index) => {
-      const zeile = freieZeile(index, text);
-      if (!eintrag.freiErledigt?.includes(zeile)) {
-        liste.push({ schluessel: `${FREI_VORSATZ}${eintrag.id}:${zeile}`, planId: eintrag.id, zeile, text, rezept: rezept!.titel });
+    if (!rezept) {
+      continue;
+    }
+    const zeitraum =
+      (!anfrage.von || tageZwischen(anfrage.von, eintrag.datum) >= 0) &&
+      (!anfrage.bis || tageZwischen(eintrag.datum, anfrage.bis) >= 0);
+    const ids = freieZeilenIds(rezept);
+    (rezept.freie_zutaten ?? []).forEach((text, index) => {
+      const zeile = ids[index];
+      const abgehakt = Boolean(eintrag.freiAbgehakt?.includes(zeile));
+      if (eintrag.freiErledigt?.includes(zeile) || (!zeitraum && !abgehakt)) {
+        return;
       }
+      liste.push({ schluessel: `${eintrag.id}:${zeile}`, planId: eintrag.id, zeile, text, rezept: rezept.titel, abgehakt });
     });
   }
   return liste;
 }
 
-/** Abgehakte Menge je Zutat in der Basiseinheit. null steht für einen Posten ohne Menge. */
-export type Haken = Readonly<Record<string, number | null>>;
-
 export type Listenposten = Posten & {
   abgehakt: boolean;
   /** Menge, die schon abgehakt war, wenn der Bedarf danach gestiegen ist. */
   schonAbgehakt?: number;
+  /** Der ganze Bedarf, wie ein neuer Haken ihn merkt. Bei einem offenen Rest größer als `menge`. */
+  bedarf: number | null;
+  /** Bis zu welchem Tag der Bedarf gezählt ist. So weit reicht ein neuer Haken. */
+  bis: Tag;
 };
 
 /**
- * Verbindet die berechnete Liste mit den Haken (Regel E4). Ein Haken merkt sich die Menge,
- * die beim Abhaken auf der Liste stand. Steigt der Bedarf danach, ist der Posten wieder offen
- * und zeigt nur noch die Differenz. Sinkt der Bedarf, bleibt der Haken.
+ * Verbindet einen berechneten Posten mit seinem Haken (Regel E4). Verglichen wird auf der Rechenbasis
+ * der Liste. Steigt der Bedarf nach dem Abhaken, ist der Posten wieder offen und zeigt die Differenz.
+ * Sinkt er, bleibt der Haken. Ein Haken ohne Menge passt nicht mehr, sobald eine Menge dazukommt.
+ * Ein Haken in einer anderen Basiseinheit ist nicht vergleichbar: Der Posten ist ganz offen.
  */
-export function mitHaken(posten: readonly Posten[], haken: Haken): Listenposten[] {
-  return posten.map((p) => {
-    if (!(p.zutat.id in haken)) {
-      return { ...p, abgehakt: false };
-    }
-    const gemerkt = haken[p.zutat.id];
-    if (p.menge === null || gemerkt === null || p.menge <= gemerkt + 1e-9) {
-      // Kommt zu einem Haken ohne Menge später eine Menge dazu, ist der Posten wieder offen.
-      return p.menge !== null && gemerkt === null ? { ...p, abgehakt: false } : { ...p, abgehakt: true };
-    }
-    return { ...p, menge: p.menge - gemerkt, abgehakt: false, schonAbgehakt: gemerkt };
-  });
+export function mitHaken(p: Posten, haken: Einkaufshaken | undefined, bis: Tag): Listenposten {
+  const offen: Listenposten = { ...p, abgehakt: false, bedarf: p.menge, bis };
+  if (!haken) {
+    return offen;
+  }
+  if (haken.einheit && haken.einheit !== p.einheit) {
+    return offen;
+  }
+  if (p.menge === null) {
+    return { ...offen, abgehakt: true };
+  }
+  if (haken.menge === null) {
+    return offen;
+  }
+  const gemerkt = listenmenge(haken.menge, p.einheit);
+  if (p.menge <= gemerkt + 1e-9) {
+    return { ...offen, abgehakt: true };
+  }
+  const rest = p.einheit === 'Stück' ? p.menge - gemerkt : Math.round((p.menge - gemerkt) * 10) / 10;
+  return { ...offen, menge: rest, schonAbgehakt: gemerkt };
 }
+
+/** Warum ein Haken nicht an einem Posten der Liste steht. */
+export type Grund =
+  /** Die Zutat wird im Zeitraum des Hakens nicht mehr gebraucht oder gilt inzwischen als vorhanden. */
+  | 'nichtGebraucht'
+  /** Ein Teil des Bedarfs lässt sich nach einer Katalogänderung nicht berechnen. */
+  | 'unklar'
+  /** Die Zutat gibt es im Katalog nicht mehr. */
+  | 'unbekannt';
+
+export type HakenOhnePosten = {
+  zutatId: string;
+  zutat?: Zutat;
+  grund: Grund;
+};
 
 export type Abschluss = {
   /** Zutaten, die in den Vorrat gebucht werden. */
-  gekauft: { zutatId: string; name: string }[];
-  /** Freie Zeilen, die als eingekauft gelten. Der Text zählt für „Häufig gekauft“. */
+  gekauft: string[];
+  /** Freie Zeilen, die als eingekauft gelten. */
   freiGekauft: { planId: string; zeile: string; text: string }[];
-  /** Haken, die stehen bleiben, weil der Posten auf der Liste noch offen ist. */
-  behalten: string[];
+  /** Abgehakte Einträge von Hand. */
+  hand: Handeintrag[];
+  /** Haken, die stehen bleiben, und warum. */
+  behalten: { zutatId: string; grund: 'rest' | 'unklar' | 'unbekannt' }[];
+};
+
+export type Einkaufsstand = {
+  /** Die berechneten Posten mit ihren Haken, nach Abteilung sortiert. */
+  posten: Listenposten[];
+  /** Haken, die an keinem Posten stehen. Sie erscheinen in einem eigenen Abschnitt. */
+  ohnePosten: HakenOhnePosten[];
+  frei: FreierPosten[];
+  /** Nicht berechenbare Zeilen im Zeitraum und im Zeitraum jedes Hakens. */
+  luecken: Luecke[];
+  abschluss: Abschluss;
+  /** Gibt es etwas abzuschließen? */
+  abschliessbar: boolean;
 };
 
 /**
- * Leitet den Abschluss des Einkaufs ab (Regeln E4 und E5). Maßgeblich ist die Liste, die der
- * Nutzer gerade sieht (siehe berechneListeMitHaken), zusammen mit den gespeicherten Haken:
- * - Ein Posten, der auf der Liste offen ist, wird nie gebucht. Hat er einen Haken (Teilkauf,
- *   oder „nach Geschmack“ abgehakt und später kam eine Menge dazu), bleibt der Haken stehen.
- * - Ein Haken an einer Zutat, deren Bedarf sich gerade nicht berechnen lässt (`ungeklaert`),
- *   bleibt stehen und wird nicht gebucht. Dasselbe gilt für einen Haken, dessen Zutat es im
- *   Katalog nicht mehr gibt. Niemand weiß dann, ob die abgehakte Menge reicht.
- * - Jeder andere Haken an einer Katalogzutat wird in den Vorrat gebucht. Abgehakt heißt gekauft.
- * - Haken an freien Zeilen gelten für ihren Planeintrag, auch außerhalb des Zeitraums.
- *   Gibt es Planeintrag oder Zeile nicht mehr, verfällt der Haken.
+ * Die Einkaufsliste mit allen Haken und dem, was „Einkauf abschließen“ jetzt buchen würde
+ * (Regeln E1 bis E7). Grundlage für Bildschirm, Vorratscheck und Reducer.
  *
- * Bedarf, der erst nach dem Zeitraum der Liste und nach dem Zeitraum der Haken anfällt, hält den
- * Abschluss nicht auf.
+ * Zeitraum: Die Liste zählt den Bedarf von `von` bis `bis`. Für eine abgehakte Zutat zählt sie bis
+ * zum Ende des Hakens, wenn das später liegt (E4): Wer in der 14-Tage-Ansicht drei von vier Eiern
+ * abgehakt hat, sieht das vierte Ei auch in der 7-Tage-Ansicht. Lücken werden genauso je Zutat
+ * geprüft, nicht bis zum spätesten Haken aller Zutaten.
  */
-export function planeAbschluss(anfrage: {
-  haken: Haken;
-  posten: readonly Listenposten[];
-  plan: readonly Planeintrag[];
-  rezeptNach: ReadonlyMap<string, Rezept>;
-  katalog: ReadonlyMap<string, Zutat>;
-  /** Kennungen der Zutaten, deren Bedarf sich nicht berechnen lässt (aus nichtBerechenbar). */
-  ungeklaert?: ReadonlySet<string>;
-}): Abschluss {
-  const { haken, posten, katalog } = anfrage;
-  const offen = new Set(posten.filter((p) => !p.abgehakt).map((p) => p.zutat.id));
-  const gekauft: Abschluss['gekauft'] = [];
-  const behalten: string[] = [];
-  for (const schluessel of Object.keys(haken)) {
-    if (schluessel.startsWith(FREI_VORSATZ)) {
-      continue;
-    }
-    const zutat = katalog.get(schluessel);
-    if (!zutat || offen.has(schluessel) || anfrage.ungeklaert?.has(schluessel)) {
-      behalten.push(schluessel);
-    } else {
-      gekauft.push({ zutatId: zutat.id, name: zutat.name });
+export function einkaufsstand(anfrage: Einkaufsanfrage & { haken: Haken; hand?: readonly Handeintrag[] }): Einkaufsstand {
+  const { haken, von, bis } = anfrage;
+  const ende = (zutatId: string): Tag => {
+    const eigen = haken[zutatId]?.bis;
+    return eigen && tageZwischen(bis, eigen) > 0 ? eigen : bis;
+  };
+
+  // Je Ende eine Rechnung: zuerst der gewählte Zeitraum, dann jedes spätere Hakenende.
+  const enden = new Set<Tag>([bis, ...Object.keys(haken).map(ende)]);
+  const listen = new Map<Tag, Map<string, Posten>>();
+  const luecken = new Map<Tag, Luecke[]>();
+  for (const tag of enden) {
+    listen.set(tag, new Map(berechneEinkaufsliste({ ...anfrage, bis: tag }).map((p) => [p.zutat.id, p])));
+    luecken.set(tag, nichtBerechenbar({ ...anfrage, bis: tag }));
+  }
+
+  const posten: Listenposten[] = [];
+  for (const p of listen.get(bis)!.values()) {
+    if (!(p.zutat.id in haken)) {
+      posten.push(mitHaken(p, undefined, bis));
     }
   }
-  const freiGekauft = freiePosten({ plan: anfrage.plan, rezeptNach: anfrage.rezeptNach })
-    .filter((f) => f.schluessel in haken)
-    .map((f) => ({ planId: f.planId, zeile: f.zeile, text: f.text }));
-  return { gekauft, freiGekauft, behalten };
+  const ohnePosten: HakenOhnePosten[] = [];
+  const unklar = new Set<string>();
+  const sichtbareLuecken = new Map(luecken.get(bis)!.map((l) => [l.schluessel, l]));
+  for (const zutatId of Object.keys(haken).sort()) {
+    const tag = ende(zutatId);
+    const eigeneLuecken = luecken.get(tag)!.filter((l) => l.zutatId === zutatId);
+    for (const luecke of eigeneLuecken) {
+      sichtbareLuecken.set(luecke.schluessel, luecke);
+    }
+    if (eigeneLuecken.length > 0) {
+      unklar.add(zutatId);
+    }
+    const p = listen.get(tag)!.get(zutatId);
+    const zutat = anfrage.katalog.get(zutatId);
+    if (p) {
+      posten.push(mitHaken(p, haken[zutatId], tag));
+    } else {
+      ohnePosten.push({ zutatId, zutat, grund: !zutat ? 'unbekannt' : unklar.has(zutatId) ? 'unklar' : 'nichtGebraucht' });
+    }
+  }
+  posten.sort(nachAbteilungUndName);
+
+  const frei = freiePosten({ plan: anfrage.plan, rezeptNach: anfrage.rezeptNach, von, bis });
+
+  const gekauft: string[] = [];
+  const behalten: Abschluss['behalten'] = [];
+  for (const zutatId of Object.keys(haken).sort()) {
+    const p = posten.find((x) => x.zutat.id === zutatId);
+    if (!anfrage.katalog.has(zutatId)) {
+      behalten.push({ zutatId, grund: 'unbekannt' });
+    } else if (unklar.has(zutatId)) {
+      behalten.push({ zutatId, grund: 'unklar' });
+    } else if (p && !p.abgehakt) {
+      behalten.push({ zutatId, grund: 'rest' });
+    } else {
+      gekauft.push(zutatId);
+    }
+  }
+  const freiGekauft = frei.filter((f) => f.abgehakt).map((f) => ({ planId: f.planId, zeile: f.zeile, text: f.text }));
+  const hand = (anfrage.hand ?? []).filter((e) => e.abgehakt);
+
+  return {
+    posten,
+    ohnePosten,
+    frei,
+    luecken: [...sichtbareLuecken.values()],
+    abschluss: { gekauft, freiGekauft, hand, behalten },
+    abschliessbar: gekauft.length + freiGekauft.length + hand.length > 0,
+  };
 }
 
 export function nachAbteilung<T extends Posten>(posten: readonly T[]): { abteilung: string; posten: T[] }[] {
@@ -340,12 +440,71 @@ export function nachAbteilung<T extends Posten>(posten: readonly T[]): { abteilu
 /** So viele Einträge zeigt „Häufig gekauft“ höchstens (Kriterium S4-3). */
 export const HAEUFIG_ANZAHL = 8;
 
-export type Kaufzaehler = Record<string, { name: string; zahl: number }>;
+/**
+ * Kaufzähler (Regeln E5 und E6). Katalogzutaten zählen über ihre Kennung („zutat:ei“), ohne Text,
+ * weil Nutzerdaten keine Katalogtexte enthalten. Einträge von Hand und freie Zeilen zählen über
+ * ihren Text („text:brot“), der Name wird mitgespeichert.
+ */
+export type Kaufzaehler = Record<string, { name?: string; zahl: number }>;
 
-/** Die meistgekauften Einträge, ohne die, die schon auf der Liste stehen. */
-export function haeufigGekauft(zaehler: Kaufzaehler, schonAufListe: ReadonlySet<string>, anzahl = HAEUFIG_ANZAHL): string[] {
-  return Object.values(zaehler)
-    .filter((eintrag) => !schonAufListe.has(eintrag.name.toLowerCase()))
+export const ZAEHLER_ZUTAT = 'zutat:';
+export const ZAEHLER_TEXT = 'text:';
+
+export function zaehlerSchluessel(art: 'zutat' | 'text', wert: string): string {
+  return art === 'zutat' ? `${ZAEHLER_ZUTAT}${wert}` : `${ZAEHLER_TEXT}${wert.trim().toLowerCase()}`;
+}
+
+/** Vergleichsform eines Namens: klein, ohne Leerzeichen am Rand. */
+function vergleich(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/**
+ * Die meistgekauften Einträge, ohne die, die schon auf der Liste stehen (Regel E6).
+ * Eine Katalogzutat erscheint unter ihrem Namen aus dem Katalog. Ein Texteintrag, der wie eine
+ * Katalogzutat heißt (Einzahl oder Mehrzahl, etwa „Eier“), wird mit ihr zusammengezählt.
+ * Auf der Liste steht etwas, wenn sein Name, in Einzahl oder Mehrzahl, dort schon vorkommt.
+ */
+export function haeufigGekauft(
+  zaehler: Kaufzaehler,
+  katalog: ReadonlyMap<string, Zutat>,
+  schonAufListe: Iterable<string>,
+  anzahl = HAEUFIG_ANZAHL
+): string[] {
+  const nachName = new Map<string, Zutat>();
+  for (const zutat of katalog.values()) {
+    nachName.set(vergleich(zutat.name), zutat);
+    if (zutat.name_mehrzahl) {
+      nachName.set(vergleich(zutat.name_mehrzahl), zutat);
+    }
+  }
+  const belegt = new Set<string>();
+  for (const name of schonAufListe) {
+    const zutat = nachName.get(vergleich(name));
+    belegt.add(vergleich(name));
+    if (zutat) {
+      belegt.add(vergleich(zutat.name));
+      if (zutat.name_mehrzahl) {
+        belegt.add(vergleich(zutat.name_mehrzahl));
+      }
+    }
+  }
+
+  const summe = new Map<string, { name: string; zahl: number }>();
+  for (const [schluessel, eintrag] of Object.entries(zaehler)) {
+    let name: string | undefined;
+    if (schluessel.startsWith(ZAEHLER_ZUTAT)) {
+      name = katalog.get(schluessel.slice(ZAEHLER_ZUTAT.length))?.name;
+    } else if (eintrag.name) {
+      name = nachName.get(vergleich(eintrag.name))?.name ?? eintrag.name.trim();
+    }
+    if (!name || belegt.has(vergleich(name))) {
+      continue;
+    }
+    const bisher = summe.get(vergleich(name));
+    summe.set(vergleich(name), { name, zahl: (bisher?.zahl ?? 0) + eintrag.zahl });
+  }
+  return [...summe.values()]
     .sort((a, b) => b.zahl - a.zahl || a.name.localeCompare(b.name, 'de'))
     .slice(0, anzahl)
     .map((eintrag) => eintrag.name);

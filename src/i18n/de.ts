@@ -166,6 +166,17 @@ export const de = {
       zahl === 1
         ? '1 Zutat bleibt offen, weil noch ein Rest fehlt.'
         : `${zahl} Zutaten bleiben offen, weil noch ein Rest fehlt.`,
+    abschliessenUnklar: (zahl: number) =>
+      zahl === 1
+        ? '1 abgehakte Zutat bleibt abgehakt, weil die App ihre Menge nicht berechnen kann.'
+        : `${zahl} abgehakte Zutaten bleiben abgehakt, weil die App ihre Menge nicht berechnen kann.`,
+    nichtAufListe: 'Abgehakt, aber nicht mehr auf der Liste',
+    nichtAufListeHinweis: 'Antippen nimmt den Haken weg.',
+    grundNichtGebraucht: 'Nicht mehr im Plan. Wandert beim Abschluss in den Vorrat.',
+    grundUnklar: 'Menge lässt sich nicht berechnen. Bleibt abgehakt.',
+    grundUnbekannt: 'Diese Zutat gibt es in der App nicht mehr. Bleibt abgehakt.',
+    hakenUnklar: 'Ein Teil der Menge lässt sich nicht berechnen. Bleibt beim Abschluss abgehakt.',
+    mitBedarf: (menge: string) => `${menge} + nach Bedarf`,
     eigene: 'Eigene Einträge',
     eigenePlatzhalter: 'Ich brauche noch …',
     hinzufuegen: 'Hinzufügen',
