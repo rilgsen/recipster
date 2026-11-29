@@ -299,3 +299,40 @@ describe('Feste Mengen in eigenen Schritten im Kochmodus (M4, Bereiche 3 und 4)'
     expect(screen.queryByText(de.kochen.festeMenge(2))).toBeNull();
   });
 });
+
+describe('Weiterleitung bis ins gespeicherte Rezept (I4, Codex Teil B Hinweis)', () => {
+  const echt = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = echt;
+  });
+
+  it('speichert als Quellenlink die Adresse, von der nach der Weiterleitung gelesen wurde', async () => {
+    await AsyncStorage.setItem(SCHLUESSEL, JSON.stringify({ ...STARTZUSTAND, gesehen: { start: true } }));
+    const rezept = {
+      '@type': 'Recipe',
+      name: 'Linsensuppe',
+      recipeYield: '4',
+      recipeIngredient: ['2 Eier'],
+      recipeInstructions: ['Kochen.'],
+    };
+    globalThis.fetch = jest.fn(async () => ({
+      ok: true,
+      url: 'https://beispiel.de/endfassung',
+      redirected: true,
+      headers: { get: () => null },
+      text: async () => `<script type="application/ld+json">${JSON.stringify(rezept)}</script>`,
+    })) as unknown as typeof fetch;
+    await renderRouter('./src/app', { initialUrl: '/eigenes' });
+    await fireEvent.changeText(
+      await screen.findByPlaceholderText(de.eigenes.linkPlatzhalter, {}, { timeout: 10_000 }),
+      'https://beispiel.de/start'
+    );
+    await fireEvent.press(screen.getByText(de.eigenes.importieren));
+    expect(await screen.findByDisplayValue('Linsensuppe', {}, { timeout: 10_000 })).toBeTruthy();
+    await fireEvent.press(screen.getByText(de.eigenes.speichern));
+    await bis(async () => expect((await gespeichert()).eigeneRezepte[0]?.titel).toBe('Linsensuppe'));
+    const gespeichertesRezept = (await gespeichert()).eigeneRezepte[0];
+    expect(gespeichertesRezept.quellenlink).toBe('https://beispiel.de/endfassung');
+    expect(gespeichertesRezept.quelle).toBe('import');
+  });
+});
