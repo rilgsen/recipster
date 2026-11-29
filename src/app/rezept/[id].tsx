@@ -20,6 +20,7 @@ import {
   mengeImRezept,
   zutatName,
 } from '@/lib/mengen';
+import { ernaehrungName, mahlzeitName, schwerpunktName } from '@/lib/begriffe';
 import { istErnaehrungsform } from '@/lib/rezepte';
 import { tagName } from '@/lib/tagname';
 import { neueId } from '@/lib/zustand';
@@ -70,13 +71,14 @@ export default function RezeptSeite() {
       <Text style={styles.angaben}>
         {[
           ...(rezept.minuten > 0 ? [de.rezept.minuten(rezept.minuten)] : []),
-          rezept.mahlzeit,
-          ...rezept.schwerpunkt,
+          mahlzeitName(rezept.mahlzeit),
+          ...rezept.schwerpunkt.map(schwerpunktName),
           ...(rezept.quelle ? [de.eigenes.eigenesZeichen] : []),
-        ].join(' · ')}
+        ].join(de.zeichen.trenner)}
       </Text>
       <View style={styles.chips}>
-        {[...rezept.ernaehrung.filter(istErnaehrungsform), ...rezept.tags].map((tag) => (
+        {/* Ernährungsformen und Tags sind zur Information sichtbar. Filtern tun nur Ernährung und Suche (Spec §3). */}
+        {[...rezept.ernaehrung.filter(istErnaehrungsform).map(ernaehrungName), ...rezept.tags].map((tag) => (
           <Chip key={tag} titel={tag} />
         ))}
       </View>
@@ -290,7 +292,9 @@ const styles = StyleSheet.create({
     gap: Abstand.m,
   },
   menge: {
-    width: '32%',
+    // Mindestbreite statt fester Breite: Bei großer Schrift darf die Mengenspalte wachsen (S8-1).
+    minWidth: '32%',
+    maxWidth: '50%',
     fontFamily: Schrift.textFett,
     fontSize: 16,
     lineHeight: 22,
@@ -308,8 +312,9 @@ const styles = StyleSheet.create({
     gap: Abstand.m,
   },
   nummer: {
-    width: 30,
-    height: 30,
+    minWidth: 30,
+    minHeight: 30,
+    paddingHorizontal: 6,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
@@ -336,6 +341,8 @@ const styles = StyleSheet.create({
   hinweis: {
     fontFamily: Schrift.textMittel,
     fontSize: 14,
+    lineHeight: 20,
+    color: Basis.textGedaempft,
   },
   bildHinweis: {
     fontFamily: Schrift.text,

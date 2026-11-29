@@ -6,6 +6,7 @@ import { istVorhanden } from './vorrat';
 import type { Planeintrag, Rezeptstatus, Vorratseintrag } from './zustand';
 
 export const SPERRE_TAGE = 14;
+export const SPERRE_TAGE_DANACH = 6;
 
 export type Vorschlagsanfrage = {
   rezepte: readonly Rezept[];
@@ -22,9 +23,14 @@ export type Vorschlagsergebnis = {
   rezepte: Rezept[];
   /** true, wenn nur durch Lockern der Wiederholungssperre etwas gefunden wurde. */
   gelockert: boolean;
-  /** Gesetzt, wenn es gar keinen Vorschlag gibt. */
-  grund?: 'keinePassenden';
+  /**
+   * Gesetzt, wenn es gar keinen Vorschlag gibt (W4). Genannt wird der Filter, der als erster
+   * alles ausschließt: keine Rezepte zur Mahlzeit, dann die Ernährungsform, dann „Mag ich nicht“.
+   */
+  grund?: Vorschlagsgrund;
 };
+
+export type Vorschlagsgrund = 'keineZurMahlzeit' | 'ernaehrung' | 'magIchNicht';
 
 /**
  * Wie viele Zutaten eines Rezepts vorhanden sind (Regel W3). Gezählt wird wie beim Einkauf (E3):
@@ -50,17 +56,15 @@ export function vorschlaege(anfrage: Vorschlagsanfrage): Vorschlagsergebnis {
   const { rezepte, datum, mahlzeit, ernaehrung, rezeptstatus, plan, vorrat, katalog } = anfrage;
   const imVorrat = (rezept: Rezept) => zutatenImVorrat(rezept, vorrat, katalog).vorhanden;
 
-  const passend = rezepte.filter(
-    (rezept) =>
-      rezept.mahlzeit === mahlzeit &&
-      passtZurErnaehrung(rezept, ernaehrung) &&
-      !rezeptstatus[rezept.id]?.magIchNicht
-  );
+  const zurMahlzeit = rezepte.filter((rezept) => rezept.mahlzeit === mahlzeit);
+  const zurErnaehrung = zurMahlzeit.filter((rezept) => passtZurErnaehrung(rezept, ernaehrung));
+  const passend = zurErnaehrung.filter((rezept) => !rezeptstatus[rezept.id]?.magIchNicht);
 
-  // Gesperrt ist, was in den 14 Tagen davor geplant war, und was in den 6 Tagen danach
-  // schon geplant ist. So kommt in einer Woche kein Rezept doppelt vor.
+  // Gesperrt ist, was vom 14. Tag davor bis zum 6. Tag danach geplant ist, beide Grenzen
+  // eingeschlossen, auch gekochte Einträge und andere Mahlzeiten. So schlägt die App in einer Woche
+  // kein Rezept doppelt vor. Von Hand gewählte oder verschobene Gerichte prüft die Sperre nicht (W2).
   const von = plusTage(datum, -SPERRE_TAGE);
-  const bis = plusTage(datum, 6);
+  const bis = plusTage(datum, SPERRE_TAGE_DANACH);
   const gesperrt = new Set(
     plan
       .filter((e) => e.rezeptId && tageZwischen(von, e.datum) >= 0 && tageZwischen(e.datum, bis) >= 0)
@@ -70,8 +74,9 @@ export function vorschlaege(anfrage: Vorschlagsanfrage): Vorschlagsergebnis {
   const sortiere = (liste: Rezept[]) =>
     [...liste].sort(
       (a, b) =>
+        // Zuerst zählt der Vorrat (absolute Zahl vorhandener Zutaten), erst bei Gleichstand die Zeit.
         imVorrat(b) - imVorrat(a) ||
-        // Eine fehlende Kochzeit (0) ist unbekannt, nicht kurz. Solche Rezepte stehen hinten.
+        // Eine fehlende Kochzeit (0) ist unbekannt, nicht kurz. Bei gleichem Vorrat steht sie hinten.
         (a.minuten > 0 ? a.minuten : Number.POSITIVE_INFINITY) - (b.minuten > 0 ? b.minuten : Number.POSITIVE_INFINITY) ||
         a.titel.localeCompare(b.titel, 'de')
     );
@@ -83,5 +88,7 @@ export function vorschlaege(anfrage: Vorschlagsanfrage): Vorschlagsergebnis {
   if (passend.length > 0) {
     return { rezepte: sortiere(passend), gelockert: true };
   }
-  return { rezepte: [], gelockert: false, grund: 'keinePassenden' };
+  const grund: Vorschlagsgrund =
+    zurMahlzeit.length === 0 ? 'keineZurMahlzeit' : zurErnaehrung.length === 0 ? 'ernaehrung' : 'magIchNicht';
+  return { rezepte: [], gelockert: false, grund };
 }

@@ -1,6 +1,19 @@
-import type { Tag } from './datum';
+import { alsTag, istTag, type Tag } from './datum';
+import type { Einkaufshaken, Kaufzaehler } from './einkauf';
+import {
+  DATENSTAND_EINKAUF,
+  freieZeilenNachAenderung,
+  hakeAb,
+  hakeFreieZeile,
+  leseHaken,
+  leseKaufzaehler,
+  freieZeilenStand,
+  schliesseEinkaufAb,
+  vorratGesetzt,
+  wandleEinkaufUm,
+} from './einkaufszustand';
 import { begrenzePersonen, begrenzeRezeptportionen } from './mengen';
-import { REZEPTEINHEITEN, type Rezeptzutat } from './katalog';
+import { REZEPTEINHEITEN, type Basiseinheit, type Rezeptzutat, type Zutat } from './katalog';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from './rezepte';
 
 /**
@@ -13,24 +26,30 @@ export type Zustand = {
   rezeptstatus: Record<string, Rezeptstatus>;
   plan: Planeintrag[];
   vorrat: Record<string, Vorratseintrag>;
-  /**
-   * Haken an berechneten Posten, nach Zutatenkennung. Gemerkt wird die Menge in der Basiseinheit,
-   * die beim Abhaken auf der Liste stand, null bei einem Posten ohne Menge.
-   */
   /** Fassung des gespeicherten Formats. Ältere Stände werden beim Laden einmal umgewandelt. */
   datenstand: number;
-  einkaufAbgehakt: Record<string, number | null>;
-  /** Bis zu welchem Tag die Liste reichte, als die Zutat abgehakt wurde (Regel E4). */
-  einkaufHakenBis: Record<string, Tag>;
+  /**
+   * Haken an Katalogzutaten, nach Zutatenkennung (Regel E4): die Menge, die beim Abhaken auf der Liste
+   * stand, ihre Basiseinheit und bis zu welchem Tag die Liste reichte. Haken an freien Zeilen stehen
+   * am Planeintrag (`freiAbgehakt`).
+   */
+  einkaufHaken: Record<string, Einkaufshaken>;
   /** Einträge von Hand. Sie überstehen jede Neuberechnung. */
   einkaufHand: Handeintrag[];
-  /** Wie oft etwas gekauft wurde, für „Häufig gekauft“. Schlüssel ist der Name in Kleinbuchstaben. */
-  kaufzaehler: Record<string, { name: string; zahl: number }>;
+  /** Wie oft etwas gekauft wurde, für „Häufig gekauft“ (siehe `Kaufzaehler` in einkauf.ts). */
+  kaufzaehler: Kaufzaehler;
   /**
    * Laufende Kochtimer (Regel K2): mehrere gleichzeitig, höchstens einer je Rezept und Schritt.
-   * Gespeichert wird die Endzeit, nicht die Restzeit.
+   * Gespeichert wird die Endzeit, nicht die Restzeit. Welche Mitteilungen beim System liegen sollen,
+   * folgt allein aus dieser Liste (Abgleich in src/components/timerabgleich.tsx).
    */
   timer: Kochtimer[];
+  /**
+   * Zählt je Rezept die beendeten Kochvorgänge (Regel K2). Ein Timerstart, der vor einem Abschluss
+   * begann, trägt die alte Zahl und wird verworfen. Gilt nur für die laufende Sitzung: Beim Laden
+   * beginnt die Zählung neu, weil es dann keinen halb fertigen Start mehr gibt.
+   */
+  kochrunde: Record<string, number>;
   /** Importierte und von Hand angelegte Rezepte (Regeln I1 bis I5). */
   eigeneRezepte: Rezept[];
   /** Hinweise, die nur einmal erscheinen. */
@@ -38,15 +57,25 @@ export type Zustand = {
 };
 
 export type Kochtimer = {
+  /** Kennung des Timers. Seine Mitteilung trägt dieselbe Kennung. */
+  id: string;
   rezeptId: string;
+  /** Stelle des Schritts im Rezept, ab 0. */
   schritt: number;
+  /** Planeintrag, aus dem gekocht wird. Fehlt beim Kochen ohne Plan. */
+  planId?: string;
   /** Zeitpunkt des Endes in Millisekunden seit 1970. */
   endeMs: number;
-  /** Kennung der geplanten Mitteilung, falls eine geplant wurde. */
-  mitteilungId?: string;
   /** Dauer in Sekunden, mit der der Timer gestartet wurde. Die Anzeige zeigt nie mehr als das. */
   dauer?: number;
+  /**
+   * Stand der Mitteilung (Regel K3): „offen“ soll eine bekommen, die Planung steht noch aus;
+   * „geplant“ liegt beim System; „keine“ heißt, der Timer meldet sich nur in der App.
+   */
+  mitteilung: Mitteilungsstand;
 };
+
+export type Mitteilungsstand = 'offen' | 'geplant' | 'keine';
 
 export type Handeintrag = {
   id: string;
@@ -65,9 +94,10 @@ export type Planeintrag = {
   portionen: number;
   gekocht: boolean;
   /**
-   * Freie Zutatenzeilen eines eigenen Rezepts, die schon eingekauft sind (Regel E7),
-   * als Kennung aus Stelle und Text, zum Beispiel „0:1 Becher Schmand“.
+   * Freie Zutatenzeilen eines eigenen Rezepts (Regel E7), als Kennung der Zeile (siehe
+   * `freieZeilenIds`). Eine Zeile ist offen, abgehakt oder eingekauft, nie zwei davon zugleich.
    */
+  freiAbgehakt?: string[];
   freiErledigt?: string[];
 };
 
@@ -88,8 +118,11 @@ export type Rezeptstatus = {
   zuletztGekocht?: string;
 };
 
-/** 2: Freie Zeilen werden über Stelle und Text gemerkt („0:1 Becher Schmand“), nicht mehr nur über den Text. */
-const DATENSTAND = 2;
+/**
+ * 2: Freie Zeilen werden über Stelle und Text gemerkt („0:1 Becher Schmand“), nicht mehr nur über den Text.
+ * 3: Haken mit Einheit und eigenem Ende in `einkaufHaken`, freie Haken am Planeintrag, Kaufzähler nach Kennung.
+ */
+const DATENSTAND = DATENSTAND_EINKAUF;
 
 export const STARTZUSTAND: Zustand = {
   version: 1,
@@ -98,11 +131,11 @@ export const STARTZUSTAND: Zustand = {
   plan: [],
   vorrat: {},
   datenstand: DATENSTAND,
-  einkaufAbgehakt: {},
-  einkaufHakenBis: {},
+  einkaufHaken: {},
   einkaufHand: [],
   kaufzaehler: {},
   timer: [],
+  kochrunde: {},
   eigeneRezepte: [],
   gesehen: {},
 };
@@ -116,24 +149,30 @@ export type Aktion =
   | { typ: 'planEntfernen'; id: string }
   | { typ: 'planVerschieben'; id: string; datum: Tag; mahlzeit?: Mahlzeit }
   | { typ: 'planPortionen'; id: string; portionen: number }
-  | { typ: 'einkaufHaken'; zutatId: string; aktiv: boolean; menge: number | null; bis?: Tag }
+  | { typ: 'einkaufHaken'; zutatId: string; aktiv: boolean; menge: number | null; einheit?: Basiseinheit; bis: Tag }
+  | { typ: 'einkaufFreiHaken'; planId: string; zeile: string; aktiv: boolean }
   | { typ: 'einkaufHandHinzu'; id: string; text: string }
   | { typ: 'einkaufHandHaken'; id: string; aktiv: boolean }
   | { typ: 'einkaufHandEntfernen'; id: string }
   | {
+      /** Was gebucht wird, leitet der Reducer aus dem aktuellen Zustand ab (Regel E5). */
       typ: 'einkaufAbschliessen';
+      /** Zeitraum der Liste, die der Nutzer sah. */
       heute: Tag;
-      gekauft: { zutatId: string; name: string }[];
-      freiGekauft?: { planId: string; zeile: string; text?: string }[];
-      /** Haken, die stehen bleiben, weil der Posten nur zum Teil gekauft ist (Regel E5). */
-      behalten?: string[];
+      bis: Tag;
+      /** Tag des Kaufs, beim Tippen frisch bestimmt. */
+      kaufdatum: Tag;
+      rezeptNach: ReadonlyMap<string, Rezept>;
+      katalog: ReadonlyMap<string, Zutat>;
     }
   | { typ: 'eigenesRezeptSpeichern'; rezept: Rezept }
   | { typ: 'eigenesRezeptLoeschen'; id: string }
   | { typ: 'vorratSetzen'; zutatId: string; vorhanden: boolean; heute?: Tag }
   | { typ: 'gekocht'; planId: string; heute: Tag; aufgebraucht: string[] }
-  | { typ: 'timerStart'; timer: Kochtimer }
-  | { typ: 'timerStopp'; rezeptId: string; schritt: number }
+  /** runde: Stand von kochrunde für das Rezept, als der Start begann. */
+  | { typ: 'timerStart'; timer: Kochtimer; runde: number }
+  | { typ: 'timerStopp'; id: string }
+  | { typ: 'timerMitteilung'; id: string; mitteilung: Mitteilungsstand }
   | { typ: 'stummHinweisGesehen' }
   | { typ: 'kochwelt'; id: string }
   | { typ: 'startGesehen' };
@@ -190,22 +229,10 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
           e.id === aktion.id ? { ...e, portionen: begrenzePersonen(aktion.portionen) } : e
         ),
       };
-    case 'einkaufHaken': {
-      const abgehakt = { ...zustand.einkaufAbgehakt };
-      const hakenBis = { ...zustand.einkaufHakenBis };
-      if (aktion.aktiv) {
-        abgehakt[aktion.zutatId] = aktion.menge;
-        // Der Haken reicht so weit wie die weiteste Liste, auf der er gesetzt wurde.
-        const bisher = hakenBis[aktion.zutatId];
-        if (aktion.bis && (!bisher || bisher < aktion.bis)) {
-          hakenBis[aktion.zutatId] = aktion.bis;
-        }
-      } else {
-        delete abgehakt[aktion.zutatId];
-        delete hakenBis[aktion.zutatId];
-      }
-      return { ...zustand, einkaufAbgehakt: abgehakt, einkaufHakenBis: hakenBis };
-    }
+    case 'einkaufHaken':
+      return hakeAb(zustand, aktion);
+    case 'einkaufFreiHaken':
+      return hakeFreieZeile(zustand, aktion);
     case 'einkaufHandHinzu': {
       const text = aktion.text.trim();
       if (!text || zustand.einkaufHand.some((e) => e.id === aktion.id)) {
@@ -223,64 +250,22 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
       };
     case 'einkaufHandEntfernen':
       return { ...zustand, einkaufHand: zustand.einkaufHand.filter((e) => e.id !== aktion.id) };
-    case 'einkaufAbschliessen': {
-      const vorrat = { ...zustand.vorrat };
-      const kaufzaehler = { ...zustand.kaufzaehler };
-      const zaehle = (name: string) => {
-        const schluessel = name.toLowerCase();
-        kaufzaehler[schluessel] = { name, zahl: (kaufzaehler[schluessel]?.zahl ?? 0) + 1 };
-      };
-      for (const kauf of aktion.gekauft) {
-        vorrat[kauf.zutatId] = { vorhanden: true, gekauftAm: aktion.heute };
-        zaehle(kauf.name);
-      }
-      for (const eintrag of zustand.einkaufHand) {
-        if (eintrag.abgehakt) {
-          zaehle(eintrag.text);
-        }
-      }
-      const frei = aktion.freiGekauft ?? [];
-      for (const zeile of frei) {
-        if (zeile.text) {
-          zaehle(zeile.text);
-        }
-      }
-      return {
-        ...zustand,
-        plan:
-          frei.length === 0
-            ? zustand.plan
-            : zustand.plan.map((e) => {
-                const texte = frei.filter((f) => f.planId === e.id).map((f) => f.zeile);
-                return texte.length === 0
-                  ? e
-                  : { ...e, freiErledigt: [...new Set([...(e.freiErledigt ?? []), ...texte])] };
-              }),
-        vorrat,
-        kaufzaehler,
-        einkaufAbgehakt: Object.fromEntries(
-          (aktion.behalten ?? [])
-            .filter((schluessel) => schluessel in zustand.einkaufAbgehakt)
-            .map((schluessel) => [schluessel, zustand.einkaufAbgehakt[schluessel]])
-        ),
-        einkaufHakenBis: Object.fromEntries(
-          (aktion.behalten ?? [])
-            .filter((schluessel) => schluessel in zustand.einkaufAbgehakt && schluessel in zustand.einkaufHakenBis)
-            .map((schluessel) => [schluessel, zustand.einkaufHakenBis[schluessel]])
-        ),
-        einkaufHand: zustand.einkaufHand.filter((e) => !e.abgehakt),
-      };
-    }
+    case 'einkaufAbschliessen':
+      return schliesseEinkaufAb(zustand, aktion, EIGEN_PRAEFIX);
     case 'vorratSetzen':
-      return {
-        ...zustand,
-        vorrat: {
-          ...zustand.vorrat,
-          [aktion.zutatId]: aktion.vorhanden
-            ? { vorhanden: true, ...(aktion.heute ? { gekauftAm: aktion.heute } : {}) }
-            : { vorhanden: false },
+      return vorratGesetzt(
+        {
+          ...zustand,
+          vorrat: {
+            ...zustand.vorrat,
+            [aktion.zutatId]: aktion.vorhanden
+              ? { vorhanden: true, ...(aktion.heute ? { gekauftAm: aktion.heute } : {}) }
+              : { vorhanden: false },
+          },
         },
-      };
+        aktion.zutatId,
+        aktion.vorhanden
+      );
     case 'gekocht': {
       const eintrag = zustand.plan.find((e) => e.id === aktion.planId);
       if (!eintrag) {
@@ -301,18 +286,35 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         vorrat,
         rezeptstatus,
         plan: zustand.plan.map((e) => (e.id === aktion.planId ? { ...e, gekocht: true } : e)),
-        // Das Gericht ist fertig, egal von wo aus es bestätigt wurde. Seine Timer enden.
-        timer: eintrag.rezeptId ? zustand.timer.filter((t) => t.rezeptId !== eintrag.rezeptId) : zustand.timer,
+        // Das Gericht ist fertig, egal von wo aus es bestätigt wurde. Sein Kochvorgang endet samt Timern.
+        ...(eintrag.rezeptId ? beendeKochvorgang(zustand, eintrag.rezeptId) : {}),
       };
     }
-    case 'timerStart':
+    case 'timerStart': {
+      const neu = aktion.timer;
+      if (
+        aktion.runde !== (zustand.kochrunde[neu.rezeptId] ?? 0) ||
+        zustand.timer.some((t) => t.id === neu.id || gleicherTimer(t, neu))
+      ) {
+        // Der Start begann vor einem Abschluss, oder der Schritt hat schon einen Timer (doppeltes Tippen).
+        return zustand;
+      }
+      return { ...zustand, timer: [...zustand.timer, neu] };
+    }
+    case 'timerStopp': {
+      const timer = zustand.timer.filter((t) => t.id !== aktion.id);
+      return timer.length === zustand.timer.length ? zustand : { ...zustand, timer };
+    }
+    case 'timerMitteilung': {
+      const alt = zustand.timer.find((t) => t.id === aktion.id);
+      if (!alt || alt.mitteilung === aktion.mitteilung || alt.mitteilung === 'keine') {
+        // „Keine“ bleibt keine: Wer ohne Mitteilung gestartet hat, bekommt nicht später doch eine.
+        return zustand;
+      }
       return {
         ...zustand,
-        timer: [...zustand.timer.filter((t) => !gleicherTimer(t, aktion.timer)), aktion.timer],
+        timer: zustand.timer.map((t) => (t.id === aktion.id ? { ...t, mitteilung: aktion.mitteilung } : t)),
       };
-    case 'timerStopp': {
-      const timer = zustand.timer.filter((t) => !gleicherTimer(t, aktion));
-      return timer.length === zustand.timer.length ? zustand : { ...zustand, timer };
     }
     case 'stummHinweisGesehen':
       return zustand.gesehen.stummHinweis ? zustand : { ...zustand, gesehen: { ...zustand.gesehen, stummHinweis: true } };
@@ -322,21 +324,27 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
         return zustand;
       }
       const ohne = zustand.eigeneRezepte.filter((r) => r.id !== rezept.id);
+      const alt = zustand.eigeneRezepte.find((r) => r.id === rezept.id);
       // Timer hängen an der Stelle des Schritts. Nach einer Änderung passen sie nicht mehr sicher.
       return {
         ...zustand,
+        // Kaufstatus freier Zeilen hängt an ihrer Kennung, nicht an ihrer Stelle (Regel E7).
+        plan: alt ? freieZeilenNachAenderung(zustand.plan, rezept.id, alt, rezept) : zustand.plan,
         eigeneRezepte: [...ohne, rezept],
-        timer: zustand.timer.filter((t) => t.rezeptId !== rezept.id),
+        ...beendeKochvorgang(zustand, rezept.id),
       };
     }
     case 'eigenesRezeptLoeschen': {
       const rezeptstatus = { ...zustand.rezeptstatus };
       delete rezeptstatus[aktion.id];
+      const alt = zustand.eigeneRezepte.find((r) => r.id === aktion.id);
       return {
         ...zustand,
         rezeptstatus,
+        // Der Planeintrag bleibt als „nicht mehr verfügbar“, seine freien Haken verfallen (Regel E7).
+        plan: alt ? freieZeilenNachAenderung(zustand.plan, aktion.id, alt, undefined) : zustand.plan,
         eigeneRezepte: zustand.eigeneRezepte.filter((r) => r.id !== aktion.id),
-        timer: zustand.timer.filter((t) => t.rezeptId !== aktion.id),
+        ...beendeKochvorgang(zustand, aktion.id),
       };
     }
     case 'kochwelt':
@@ -348,12 +356,105 @@ export function reduziere(zustand: Zustand, aktion: Aktion): Zustand {
   }
 }
 
+/** Was gespeichert wird: der Zustand ohne die Felder, die nur für die laufende Sitzung gelten. */
+export type GespeicherterZustand = Omit<Zustand, 'kochrunde'>;
+
 /**
- * Macht aus gespeicherten Daten einen gültigen Zustand. Unbekanntes oder Kaputtes
- * wird durch Startwerte ersetzt, bekannte Teile bleiben erhalten.
+ * Lässt `kochrunde` weg (Regel K2: gilt nur für die Sitzung). Würde sie gespeichert, sähe jedes Laden nach
+ * einem Kochabschluss wie ein geheilter Stand aus und überschriebe die Sicherung der Rohdaten (§2 „Laden“).
  */
-export function ausGespeichertem(roh: unknown): Zustand {
-  return mitZeilenkennungen(leseGespeichertes(roh));
+export function zumSpeichern(zustand: Zustand): GespeicherterZustand {
+  const { kochrunde: _sitzung, ...gespeichert } = zustand;
+  void _sitzung;
+  return gespeichert;
+}
+
+/**
+ * Grundtyp jeder gespeicherten Tabelle. Fehlt eine Tabelle, ist das kein Fehler (ältere Stände kannten
+ * sie noch nicht). Ist sie vorhanden, aber vom falschen Grundtyp, gilt der ganze Datensatz als unlesbar.
+ * Felder, die beim Laden ohnehin verworfen werden, stehen hier nicht.
+ */
+const GRUNDTYPEN: Record<Exclude<keyof Zustand, 'version' | 'datenstand' | 'kochrunde'>, 'objekt' | 'liste'> = {
+  einstellungen: 'objekt',
+  rezeptstatus: 'objekt',
+  plan: 'liste',
+  vorrat: 'objekt',
+  einkaufHaken: 'objekt',
+  einkaufHand: 'liste',
+  kaufzaehler: 'objekt',
+  timer: 'liste',
+  eigeneRezepte: 'liste',
+  gesehen: 'objekt',
+};
+
+/**
+ * Tabellen älterer Datenstände, die beim Laden noch umgewandelt werden (Datenstand unter 3, siehe
+ * `wandleEinkaufUm`). Auch für sie gilt: falscher Grundtyp heißt unlesbar, nicht still verwerfen.
+ */
+const ALTE_GRUNDTYPEN: Record<string, 'objekt' | 'liste'> = {
+  einkaufAbgehakt: 'objekt',
+  einkaufHakenBis: 'objekt',
+};
+
+/** Warum ein gespeicherter Datensatz nicht geladen werden darf. */
+export type Grundformfehler = 'format' | 'neuer';
+
+/**
+ * Erste Stufe beim Laden (docs/spec.md §2, „Laden“): Passt die Grundform nicht, wird nichts normalisiert
+ * und nichts geschrieben. Die App fragt dann den Nutzer. Liefert null, wenn die Grundform passt.
+ *
+ * - „neuer“: version oder datenstand sind höher als bekannt. Diese App würde unbekannte Felder beim
+ *   nächsten Speichern abschneiden.
+ * - „format“: Die Wurzel ist kein Objekt, version fehlt oder ist unbekannt, datenstand ist keine ganze Zahl
+ *   ab 1, oder eine vorhandene Tabelle hat den falschen Grundtyp.
+ */
+export function pruefeGrundform(roh: unknown): Grundformfehler | null {
+  if (!istObjekt(roh)) {
+    return 'format';
+  }
+  const daten = roh as Record<string, unknown>;
+  if (typeof daten.version === 'number' && Number.isInteger(daten.version) && daten.version > 1) {
+    return 'neuer';
+  }
+  if (daten.version !== 1) {
+    return 'format';
+  }
+  if (daten.datenstand !== undefined) {
+    if (typeof daten.datenstand !== 'number' || !Number.isInteger(daten.datenstand) || daten.datenstand < 1) {
+      return 'format';
+    }
+    if (daten.datenstand > DATENSTAND) {
+      return 'neuer';
+    }
+  }
+  for (const [feld, typ] of [...Object.entries(GRUNDTYPEN), ...Object.entries(ALTE_GRUNDTYPEN)]) {
+    const wert = daten[feld];
+    if (wert === undefined) {
+      continue;
+    }
+    if (typ === 'liste' ? !Array.isArray(wert) : !istObjekt(wert)) {
+      return 'format';
+    }
+  }
+  return null;
+}
+
+function istObjekt(wert: unknown): wert is object {
+  return typeof wert === 'object' && wert !== null && !Array.isArray(wert);
+}
+
+/**
+ * Zweite Stufe beim Laden, nur nach bestandener `pruefeGrundform`: Macht aus gespeicherten Daten einen
+ * gültigen Zustand. Ein einzelner kaputter Eintrag fällt weg, ein kaputtes Einzelfeld bekommt seinen
+ * Startwert, alles Gültige bleibt erhalten. Fehlende Tabellen beginnen leer.
+ */
+export function ausGespeichertem(roh: unknown, heute: Tag = alsTag(new Date())): Zustand {
+  const alt = roh && typeof roh === 'object' && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
+  const v2 = mitZeilenkennungen(leseGespeichertes(roh), {
+    einkaufAbgehakt: alt.einkaufAbgehakt,
+    einkaufHakenBis: alt.einkaufHakenBis,
+  });
+  return wandleEinkaufUm(v2.zustand, v2.alt, heute);
 }
 
 /**
@@ -361,9 +462,11 @@ export function ausGespeichertem(roh: unknown): Zustand {
  * Heute gehört die Stelle der Zeile dazu („0:1 Becher Schmand“), damit zwei gleichlautende Zeilen
  * getrennte Haken haben. Ein alter Eintrag gilt für jede Zeile mit diesem Text, so wie früher.
  */
-function mitZeilenkennungen(zustand: Zustand): Zustand {
-  if (zustand.datenstand >= DATENSTAND) {
-    return zustand;
+type AlteHaken = { einkaufAbgehakt?: unknown; einkaufHakenBis?: unknown };
+
+function mitZeilenkennungen(zustand: Zustand, alt: AlteHaken): { zustand: Zustand; alt: AlteHaken } {
+  if (zustand.datenstand >= 2) {
+    return { zustand, alt };
   }
   const zeilenVon = (rezeptId: string | undefined) =>
     (zustand.eigeneRezepte.find((r) => r.id === rezeptId)?.freie_zutaten ?? []).map((text, index) => ({
@@ -385,10 +488,18 @@ function mitZeilenkennungen(zustand: Zustand): Zustand {
       return e;
     }
     const zeilen = zeilenVon(e.rezeptId);
-    return { ...e, freiErledigt: [...new Set(e.freiErledigt.flatMap((eintrag) => neu(eintrag, zeilen)))] };
+    const freiErledigt = [...new Set(e.freiErledigt.flatMap((eintrag) => neu(eintrag, zeilen)))];
+    // Eine leere Liste fällt weg, so wie beim Laden. Sonst wäre der Stand beim nächsten Laden wieder „geheilt“.
+    if (freiErledigt.length === 0) {
+      const { freiErledigt: _weg, ...ohne } = e;
+      return ohne;
+    }
+    return { ...e, freiErledigt };
   });
-  const einkaufAbgehakt: Record<string, number | null> = {};
-  for (const [schluessel, wert] of Object.entries(zustand.einkaufAbgehakt)) {
+  const einkaufAbgehakt: Record<string, unknown> = {};
+  const alteHaken =
+    alt.einkaufAbgehakt && typeof alt.einkaufAbgehakt === 'object' ? (alt.einkaufAbgehakt as Record<string, unknown>) : {};
+  for (const [schluessel, wert] of Object.entries(alteHaken)) {
     const eintrag = schluessel.startsWith('frei:')
       ? zustand.plan.find((e) => schluessel.startsWith(`frei:${e.id}:`))
       : undefined;
@@ -401,7 +512,7 @@ function mitZeilenkennungen(zustand: Zustand): Zustand {
       einkaufAbgehakt[vorn + kennung] = wert;
     }
   }
-  return { ...zustand, plan, einkaufAbgehakt, datenstand: DATENSTAND };
+  return { zustand: { ...zustand, plan, datenstand: 2 }, alt: { ...alt, einkaufAbgehakt } };
 }
 
 function leseGespeichertes(roh: unknown): Zustand {
@@ -431,75 +542,42 @@ function leseGespeichertes(roh: unknown): Zustand {
     rezeptstatus: eintraege(daten.rezeptstatus, (wert): Rezeptstatus | null =>
       wert && typeof wert === 'object' && !Array.isArray(wert)
         ? {
-            ...((wert as Rezeptstatus).magIchNicht ? { magIchNicht: true } : {}),
-            ...(typeof (wert as Rezeptstatus).zuletztGekocht === 'string' &&
-            TAG_MUSTER.test((wert as Rezeptstatus).zuletztGekocht as string)
+            // Ein abgewähltes „Mag ich nicht“ bleibt als false stehen, damit gültige Daten unverändert durchgehen.
+            ...(typeof (wert as Rezeptstatus).magIchNicht === 'boolean'
+              ? { magIchNicht: (wert as Rezeptstatus).magIchNicht }
+              : {}),
+            ...(istTag((wert as Rezeptstatus).zuletztGekocht)
               ? { zuletztGekocht: (wert as Rezeptstatus).zuletztGekocht }
               : {}),
           }
         : null
     ),
     plan: Array.isArray(daten.plan)
-      ? daten.plan.map(pruefePlaneintrag).filter((e): e is Planeintrag => e !== null)
+      ? ersteJeKennung(daten.plan.map(pruefePlaneintrag).filter((e): e is Planeintrag => e !== null))
       : [],
     vorrat: eintraege(daten.vorrat, (wert): Vorratseintrag | null => {
       if (!wert || typeof wert !== 'object' || Array.isArray(wert)) {
         return null;
       }
       const eintrag = wert as Partial<Vorratseintrag>;
-      const gekauftAm =
-        typeof eintrag.gekauftAm === 'string' && TAG_MUSTER.test(eintrag.gekauftAm) ? eintrag.gekauftAm : undefined;
+      const gekauftAm = istTag(eintrag.gekauftAm) ? eintrag.gekauftAm : undefined;
       return { vorhanden: Boolean(eintrag.vorhanden), ...(gekauftAm ? { gekauftAm } : {}) };
     }),
-    einkaufAbgehakt:
-      daten.einkaufAbgehakt && typeof daten.einkaufAbgehakt === 'object'
-        ? Object.fromEntries(
-            Object.entries(daten.einkaufAbgehakt as Record<string, unknown>).filter(
-              (paar): paar is [string, number | null] =>
-                paar[1] === null || (typeof paar[1] === 'number' && Number.isFinite(paar[1]) && paar[1] >= 0)
-            )
-          )
-        : {},
-    einkaufHakenBis: eintraege(daten.einkaufHakenBis, (wert) =>
-      typeof wert === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(wert) ? wert : null
-    ),
+    // Ältere Stände (Datenstand unter 3) wandelt wandleEinkaufUm danach um.
+    einkaufHaken: leseHaken(daten.einkaufHaken, undefined),
     einkaufHand: Array.isArray(daten.einkaufHand)
-      ? daten.einkaufHand
-          .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())
-          .map((e) => ({ id: e.id, text: e.text, abgehakt: Boolean(e.abgehakt) }))
+      ? ersteJeKennung(
+          daten.einkaufHand
+            .filter((e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim())
+            .map((e) => ({ id: e.id, text: e.text, abgehakt: Boolean(e.abgehakt) }))
+        )
       : [],
-    kaufzaehler: eintraege(daten.kaufzaehler, (wert): { name: string; zahl: number } | null => {
-      const eintrag = wert as { name?: unknown; zahl?: unknown } | null;
-      return eintrag &&
-        typeof eintrag === 'object' &&
-        typeof eintrag.name === 'string' &&
-        eintrag.name.trim() &&
-        typeof eintrag.zahl === 'number' &&
-        Number.isFinite(eintrag.zahl) &&
-        eintrag.zahl > 0
-        ? { name: eintrag.name, zahl: eintrag.zahl }
-        : null;
-    }),
-    timer: Array.isArray(daten.timer)
-      ? daten.timer
-          .filter(
-            (t) =>
-              t &&
-              typeof t === 'object' &&
-              typeof t.rezeptId === 'string' &&
-              typeof t.schritt === 'number' &&
-              typeof t.endeMs === 'number'
-          )
-          .map((t) => ({
-            rezeptId: t.rezeptId,
-            schritt: t.schritt,
-            endeMs: t.endeMs,
-            ...(typeof t.mitteilungId === 'string' ? { mitteilungId: t.mitteilungId } : {}),
-            ...(typeof t.dauer === 'number' && t.dauer > 0 ? { dauer: t.dauer } : {}),
-          }))
-      : [],
+    kaufzaehler: leseKaufzaehler(daten.kaufzaehler, typeof daten.datenstand === 'number' ? daten.datenstand : 1),
+    timer: leseTimer(daten.timer),
+    // Ein halb fertiger Start überlebt keinen Neustart. Deshalb beginnt die Zählung leer.
+    kochrunde: {},
     eigeneRezepte: Array.isArray(daten.eigeneRezepte)
-      ? daten.eigeneRezepte.map(pruefeEigenesRezept).filter((r): r is Rezept => r !== null)
+      ? ersteJeKennung(daten.eigeneRezepte.map(pruefeEigenesRezept).filter((r): r is Rezept => r !== null))
       : [],
     gesehen:
       daten.gesehen && typeof daten.gesehen === 'object'
@@ -509,6 +587,15 @@ function leseGespeichertes(roh: unknown): Zustand {
           }
         : {},
   };
+}
+
+/**
+ * Behält je Kennung nur den ersten Eintrag. Zwei Einträge mit derselben Kennung würden sonst von
+ * jeder Aktion gemeinsam getroffen, zum Beispiel löscht „Entfernen“ dann zwei Gerichte.
+ */
+function ersteJeKennung<T extends { id: string }>(liste: T[]): T[] {
+  const gesehen = new Set<string>();
+  return liste.filter((e) => !gesehen.has(e.id) && Boolean(gesehen.add(e.id)));
 }
 
 /** Prüft eine gespeicherte Tabelle Eintrag für Eintrag. Kaputte Einträge fallen weg, der Rest bleibt. */
@@ -526,11 +613,77 @@ function eintraege<T>(roh: unknown, pruefe: (wert: unknown) => T | null): Record
   return ergebnis;
 }
 
+/**
+ * Beendet den Kochvorgang eines Rezepts (Regel K2): Seine Timer enden, und ein Start, der noch
+ * läuft, legt danach keinen Timer mehr an. Die Mitteilungen storniert der Abgleich.
+ */
+function beendeKochvorgang(zustand: Zustand, rezeptId: string): Pick<Zustand, 'timer' | 'kochrunde'> {
+  return {
+    timer: zustand.timer.filter((t) => t.rezeptId !== rezeptId),
+    kochrunde: { ...zustand.kochrunde, [rezeptId]: (zustand.kochrunde[rezeptId] ?? 0) + 1 },
+  };
+}
+
+const MITTEILUNGSSTAENDE: readonly Mitteilungsstand[] = ['offen', 'geplant', 'keine'];
+
+/**
+ * Liest gespeicherte Timer. Kaputte fallen weg, ebenso ein zweiter Timer für denselben Schritt
+ * oder mit derselben Kennung. Ältere Stände hatten keine eigene Kennung, sondern höchstens die
+ * vom System vergebene Kennung der Mitteilung: Sie wird zur Kennung des Timers.
+ */
+function leseTimer(roh: unknown): Kochtimer[] {
+  if (!Array.isArray(roh)) {
+    return [];
+  }
+  const ergebnis: Kochtimer[] = [];
+  for (const wert of roh) {
+    if (!wert || typeof wert !== 'object' || Array.isArray(wert)) {
+      continue;
+    }
+    const t = wert as Record<string, unknown>;
+    if (
+      typeof t.rezeptId !== 'string' ||
+      !t.rezeptId ||
+      typeof t.schritt !== 'number' ||
+      !Number.isInteger(t.schritt) ||
+      t.schritt < 0 ||
+      typeof t.endeMs !== 'number' ||
+      !Number.isFinite(t.endeMs) ||
+      t.endeMs <= 0
+    ) {
+      continue;
+    }
+    const alteMitteilung = typeof t.mitteilungId === 'string' && t.mitteilungId ? t.mitteilungId : undefined;
+    const id =
+      typeof t.id === 'string' && t.id ? t.id : (alteMitteilung ?? `kochtimer-alt-${t.schritt}-${t.rezeptId}`);
+    const mitteilung: Mitteilungsstand =
+      typeof t.id === 'string' && t.id
+        ? MITTEILUNGSSTAENDE.includes(t.mitteilung as Mitteilungsstand)
+          ? (t.mitteilung as Mitteilungsstand)
+          : // Unbekannter Stand: Der Abgleich prüft beim System nach, ob eine Mitteilung da ist.
+            'offen'
+        : alteMitteilung
+          ? 'geplant'
+          : 'keine';
+    const timer: Kochtimer = {
+      id,
+      rezeptId: t.rezeptId,
+      schritt: t.schritt,
+      ...(typeof t.planId === 'string' && t.planId ? { planId: t.planId } : {}),
+      endeMs: t.endeMs,
+      ...(typeof t.dauer === 'number' && Number.isFinite(t.dauer) && t.dauer > 0 ? { dauer: t.dauer } : {}),
+      mitteilung,
+    };
+    if (!ergebnis.some((da) => da.id === timer.id || gleicherTimer(da, timer))) {
+      ergebnis.push(timer);
+    }
+  }
+  return ergebnis;
+}
+
 function gleicherTimer(a: { rezeptId: string; schritt: number }, b: { rezeptId: string; schritt: number }) {
   return a.rezeptId === b.rezeptId && a.schritt === b.schritt;
 }
-
-const TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Liefert einen gültigen Planeintrag oder null. */
 export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
@@ -538,7 +691,7 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     return null;
   }
   const e = roh as Partial<Planeintrag>;
-  if (typeof e.id !== 'string' || typeof e.datum !== 'string' || !TAG_MUSTER.test(e.datum)) {
+  if (typeof e.id !== 'string' || !istTag(e.datum)) {
     return null;
   }
   if (!e.mahlzeit || !MAHLZEITEN.includes(e.mahlzeit)) {
@@ -556,9 +709,8 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     ...(rezeptId ? { rezeptId } : { notiz }),
     portionen: begrenzePersonen(typeof e.portionen === 'number' ? e.portionen : 2),
     gekocht: Boolean(e.gekocht),
-    ...(Array.isArray(e.freiErledigt) && e.freiErledigt.length > 0
-      ? { freiErledigt: e.freiErledigt.filter((t): t is string => typeof t === 'string') }
-      : {}),
+    // Eine freie Zeile ist offen, abgehakt oder eingekauft, nie zwei davon zugleich. Eingekauft gewinnt.
+    ...freieZeilenStand(e.freiAbgehakt, e.freiErledigt),
   };
 }
 
@@ -597,15 +749,20 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
           zutat_id: z.zutat_id,
           menge: z.einheit === 'nach Geschmack' ? 0 : z.menge,
           einheit: z.einheit,
+          // Erst kürzen, dann trimmen: Sonst bliebe ein Leerzeichen am Ende, das erst das nächste Laden entfernt.
+          ...(typeof z.original === 'string' && z.original.slice(0, 160).trim()
+            ? { original: z.original.slice(0, 160).trim() }
+            : {}),
         }))
     : [];
-  const frei = texte(r.freie_zutaten);
+  const { frei, freieIds } = freieZeilen(r.freie_zutaten, r.freie_ids);
   const schritte = Array.isArray(r.schritte)
     ? r.schritte
         .filter((s) => s && typeof s.text === 'string' && s.text.trim())
         .map((s) => ({
           text: s.text.trim(),
-          ...(typeof s.timer_sekunden === 'number' && s.timer_sekunden > 0
+          // Erst runden, dann prüfen: 0,4 Sekunden würden sonst als 0 gespeichert und erst beim nächsten Laden entfernt.
+          ...(typeof s.timer_sekunden === 'number' && Number.isFinite(s.timer_sekunden) && Math.round(s.timer_sekunden) > 0
             ? { timer_sekunden: Math.round(s.timer_sekunden) }
             : {}),
         }))
@@ -616,19 +773,49 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
   const link = typeof r.quellenlink === 'string' && /^https?:\/\//i.test(r.quellenlink) ? r.quellenlink : undefined;
   return {
     id: r.id,
-    titel: titel.slice(0, 120),
+    titel: titel.slice(0, 120).trim(),
     schwerpunkt: [],
     ernaehrung: texte(r.ernaehrung),
     tags: [],
     mahlzeit: r.mahlzeit && MAHLZEITEN.includes(r.mahlzeit) ? r.mahlzeit : 'Abendessen',
-    minuten: typeof r.minuten === 'number' && r.minuten > 0 ? Math.round(r.minuten) : 0,
+    minuten: typeof r.minuten === 'number' && Number.isFinite(r.minuten) && r.minuten > 0 ? Math.round(r.minuten) : 0,
     portionen: begrenzeRezeptportionen(typeof r.portionen === 'number' ? r.portionen : 2),
     zutaten,
     schritte,
     quelle: link ? 'import' : 'eigen',
     ...(link ? { quellenlink: link } : {}),
-    ...(frei.length > 0 ? { freie_zutaten: frei } : {}),
+    ...(frei.length > 0 ? { freie_zutaten: frei, freie_ids: freieIds } : {}),
   };
+}
+
+/**
+ * Freie Zeilen eines eigenen Rezepts mit ihren Kennungen (E7). Leere Zeilen fallen weg, ihre Kennung mit.
+ * Fehlt eine Kennung, entsteht sie rein aus Stelle und Text („2:Kresse“), dem Schlüssel, unter dem
+ * ältere Stände den Einkaufsstatus führen. Doppelte Kennungen bekommen „#2“, „#3“ angehängt.
+ */
+function freieZeilen(texte: unknown, ids: unknown): { frei: string[]; freieIds: string[] } {
+  const frei: string[] = [];
+  const freieIds: string[] = [];
+  const liste = Array.isArray(texte) ? texte : [];
+  const kennungen = Array.isArray(ids) ? ids : [];
+  liste.forEach((text, stelle) => {
+    if (typeof text !== 'string' || !text.trim()) {
+      return;
+    }
+    const sauber = text.trim();
+    const gegeben = kennungen[stelle];
+    let id = typeof gegeben === 'string' && gegeben.trim() ? gegeben.trim() : `${frei.length}:${sauber}`;
+    if (freieIds.includes(id)) {
+      let nummer = 2;
+      while (freieIds.includes(`${id}#${nummer}`)) {
+        nummer += 1;
+      }
+      id = `${id}#${nummer}`;
+    }
+    frei.push(sauber);
+    freieIds.push(id);
+  });
+  return { frei, freieIds };
 }
 
 const REIHENFOLGE: Record<Mahlzeit, number> = { Frühstück: 0, Mittagessen: 1, Abendessen: 2, Snack: 3 };

@@ -35,9 +35,9 @@ export default function Woche() {
       </Text>
       <View style={styles.wechsel}>
         <Knopf
-          titel="‹"
+          titel={de.zeichen.zurueck}
           art="neben"
-          hinweis={de.woche.frueher}
+          beschriftung={de.woche.frueher}
           deaktiviert={versatz <= -4}
           onPress={() => setVersatz((v) => v - 1)}
         />
@@ -45,9 +45,9 @@ export default function Woche() {
           {de.datum.zeitraum(kurzesDatum(tage[0]), kurzesDatum(tage[6]))}
         </Text>
         <Knopf
-          titel="›"
+          titel={de.zeichen.weiter}
           art="neben"
-          hinweis={de.woche.spaeter}
+          beschriftung={de.woche.spaeter}
           deaktiviert={versatz >= 8}
           onPress={() => setVersatz((v) => v + 1)}
         />
@@ -73,7 +73,9 @@ export default function Woche() {
               accessibilityRole="button"
               accessibilityLabel={de.woche.hinzufuegenFuer(name)}
               style={styles.hinzu}>
-              <Text style={[styles.hinzuText, { color: farben.primaer }]}>+ {de.woche.hinzufuegen}</Text>
+              <Text style={[styles.hinzuText, { color: farben.primaer }]}>
+                {de.zeichen.plus} {de.woche.hinzufuegen}
+              </Text>
             </Pressable>
           </Karte>
         );

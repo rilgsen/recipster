@@ -7,6 +7,7 @@ import { Abstand, Basis, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
 import { MAX_PERSONEN, MIN_PERSONEN } from '@/lib/mengen';
+import { ernaehrungName } from '@/lib/begriffe';
 import { ERNAEHRUNGSFORMEN } from '@/lib/rezepte';
 import { magIchNichtIds } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -58,7 +59,7 @@ export default function Einstellungen() {
               return (
                 <Chip
                   key={form}
-                  titel={form}
+                  titel={ernaehrungName(form)}
                   aktiv={aktiv}
                   onPress={() => aktion({ typ: 'ernaehrung', form, aktiv: !aktiv })}
                 />
@@ -77,7 +78,7 @@ export default function Einstellungen() {
           ) : (
             ausgeschlossen.map((id) => (
               <View key={id} style={styles.zeileUmbruch}>
-                <Text style={styles.punkt}>{rezeptNach.get(id)?.titel ?? id}</Text>
+                <Text style={styles.punkt}>{rezeptNach.get(id)?.titel ?? de.einstellungen.rezeptNichtVerfuegbar}</Text>
                 <Knopf
                   titel={de.einstellungen.zuruecknehmen}
                   art="neben"

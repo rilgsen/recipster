@@ -7,21 +7,19 @@ import { Hakenzeile } from '@/components/hakenzeile';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useHeute } from '@/hooks/use-heute';
 import { de } from '@/i18n/de';
-import { plusTage } from '@/lib/datum';
-import {
-  berechneListeMitHaken,
-  freiePosten,
-  haeufigGekauft,
-  nachAbteilung,
-  nichtBerechenbar,
-  planeAbschluss,
-  weitesterHorizont,
-} from '@/lib/einkauf';
+import { alsTag, plusTage } from '@/lib/datum';
+import { einkaufsstand, haeufigGekauft, nachAbteilung, type Grund, type Listenposten } from '@/lib/einkauf';
 import { formatiereMenge, zutatName } from '@/lib/mengen';
 import { neueId } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
 const ZEITRAEUME = [7, 14];
+
+const GRUND: Record<Grund, string> = {
+  nichtGebraucht: de.einkauf.grundNichtGebraucht,
+  unklar: de.einkauf.grundUnklar,
+  unbekannt: de.einkauf.grundUnbekannt,
+};
 
 export default function Einkauf() {
   const router = useRouter();
@@ -32,57 +30,57 @@ export default function Einkauf() {
   const [eingabe, setEingabe] = useState('');
 
   const bis = plusTage(heute, tage - 1);
-  // Abgehakte Zutaten zählen über den Zeitraum, in dem sie abgehakt wurden (E4).
-  const posten = useMemo(
+  // Eine Rechnung für alles, was diese Seite zeigt und was der Abschluss bucht (Regeln E1 bis E7).
+  const stand = useMemo(
     () =>
-      berechneListeMitHaken(
-        { plan: zustand.plan, rezeptNach, katalog, vorrat: zustand.vorrat, von: heute, bis },
-        zustand.einkaufAbgehakt,
-        zustand.einkaufHakenBis
-      ),
-    [zustand.plan, zustand.vorrat, zustand.einkaufAbgehakt, zustand.einkaufHakenBis, rezeptNach, katalog, heute, bis]
+      einkaufsstand({
+        plan: zustand.plan,
+        rezeptNach,
+        katalog,
+        vorrat: zustand.vorrat,
+        von: heute,
+        bis,
+        haken: zustand.einkaufHaken,
+        hand: zustand.einkaufHand,
+      }),
+    [zustand.plan, zustand.vorrat, zustand.einkaufHaken, zustand.einkaufHand, rezeptNach, katalog, heute, bis]
   );
-  const frei = freiePosten({ plan: zustand.plan, rezeptNach, von: heute, bis });
-  const luecken = nichtBerechenbar({ plan: zustand.plan, rezeptNach, katalog, von: heute, bis });
-  // Für den Abschluss zählen auch Lücken im Zeitraum der Haken: Ihr Haken bleibt, bis der Bedarf klar ist.
-  const ungeklaert = new Set(
-    nichtBerechenbar({
-      plan: zustand.plan,
-      rezeptNach,
-      katalog,
-      von: heute,
-      bis: weitesterHorizont(bis, zustand.einkaufAbgehakt, zustand.einkaufHakenBis),
-    }).map((luecke) => luecke.zutatId)
-  );
+  const { posten, ohnePosten, frei, luecken, abschluss } = stand;
   const gruppen = nachAbteilung(posten);
-  // Was auf der Liste offen oder nicht berechenbar ist, bleibt offen. Alle anderen Haken werden gebucht (E5).
-  const abschluss = planeAbschluss({
-    haken: zustand.einkaufAbgehakt,
-    posten,
-    plan: zustand.plan,
-    rezeptNach,
-    katalog,
-    ungeklaert,
-  });
-  const handAbgehakt = zustand.einkaufHand.filter((e) => e.abgehakt).length;
+  const unklar = new Set(abschluss.behalten.filter((b) => b.grund === 'unklar').map((b) => b.zutatId));
+  const offenBehalten = abschluss.behalten.filter((b) => b.grund === 'rest').length;
+  const unklarBehalten = abschluss.behalten.length - offenBehalten;
   const inVorrat = abschluss.gekauft.length;
-  const erledigt = inVorrat + abschluss.freiGekauft.length + handAbgehakt;
+  const sonst = abschluss.freiGekauft.length + abschluss.hand.length;
   // Derselbe gefilterte Plan wie für die Liste: im Zeitraum, nicht gekocht, Rezept vorhanden.
   const hatGeplantes = zustand.plan.some(
     (e) => e.rezeptId && !e.gekocht && e.datum >= heute && e.datum <= bis && rezeptNach.has(e.rezeptId)
   );
+  const nichtsBerechnet = posten.length === 0 && frei.length === 0 && luecken.length === 0 && ohnePosten.length === 0;
 
-  const aufListe = new Set([
-    ...posten.map((p) => p.zutat.name.toLowerCase()),
-    ...frei.map((f) => f.text.toLowerCase()),
-    ...zustand.einkaufHand.map((e) => e.text.toLowerCase()),
-  ]);
-  const haeufig = haeufigGekauft(zustand.kaufzaehler, aufListe);
+  const aufListe = [
+    ...posten.map((p) => p.zutat.name),
+    ...ohnePosten.flatMap((h) => (h.zutat ? [h.zutat.name] : [])),
+    ...frei.map((f) => f.text),
+    ...zustand.einkaufHand.map((e) => e.text),
+  ];
+  const haeufig = haeufigGekauft(zustand.kaufzaehler, katalog, aufListe);
 
-  const hinzu = (text: string) => {
-    aktion({ typ: 'einkaufHandHinzu', id: neueId(), text });
+  const hinzu = (text: string) => aktion({ typ: 'einkaufHandHinzu', id: neueId(), text });
+  const hinzuAusFeld = () => {
+    hinzu(eingabe);
     setEingabe('');
   };
+  const hake = (p: Listenposten) =>
+    aktion({
+      typ: 'einkaufHaken',
+      zutatId: p.zutat.id,
+      aktiv: !p.abgehakt,
+      // Gemerkt wird der ganze Bedarf, so wie die Liste ihn zeigt, auch wenn nur die Differenz offen war.
+      menge: p.bedarf,
+      einheit: p.einheit,
+      bis: p.bis,
+    });
 
   return (
     <ScrollView style={styles.seite} contentContainerStyle={styles.inhalt} keyboardShouldPersistTaps="handled">
@@ -113,7 +111,7 @@ export default function Einkauf() {
         </Karte>
       ) : null}
 
-      {posten.length === 0 && frei.length === 0 && luecken.length === 0 ? (
+      {nichtsBerechnet && (hatGeplantes || zustand.einkaufHand.length === 0) ? (
         <Karte style={styles.block}>
           <Text style={styles.textFett}>{hatGeplantes ? de.einkauf.allesDa : de.einkauf.leer}</Text>
           {hatGeplantes ? null : <Text style={styles.hinweis}>{de.einkauf.leerTipp}</Text>}
@@ -125,34 +123,49 @@ export default function Einkauf() {
           <Karte style={styles.liste}>
             {gruppe.posten.map((p) => {
               const menge = p.menge;
+              const zahl = menge === null ? de.einkauf.nachGeschmack : formatiereMenge(p.zutat, menge, p.einheit);
               return (
                 <Hakenzeile
                   key={p.zutat.id}
                   titel={menge === null ? p.zutat.name : zutatName(p.zutat, menge, p.einheit)}
                   zusatz={
-                    p.schonAbgehakt === undefined
-                      ? de.einkauf.fuer(p.rezepte.join(', ')) +
-                        (p.zutat.stueck_inhalt ? de.einkauf.jeStueck(p.zutat.stueck_inhalt) : '')
-                      : de.einkauf.nochDazu(formatiereMenge(p.zutat, p.schonAbgehakt, p.einheit))
+                    p.abgehakt && unklar.has(p.zutat.id)
+                      ? de.einkauf.hakenUnklar
+                      : p.frueherAbgehakt
+                        ? de.einkauf.frueherAbgehakt
+                        : p.schonAbgehakt === undefined
+                        ? de.einkauf.fuer(p.rezepte.join(', ')) +
+                          (p.zutat.stueck_inhalt ? de.einkauf.jeStueck(p.zutat.stueck_inhalt) : '')
+                        : de.einkauf.nochDazu(formatiereMenge(p.zutat, p.schonAbgehakt, p.einheit))
                   }
-                  rechts={menge === null ? de.einkauf.nachGeschmack : formatiereMenge(p.zutat, menge, p.einheit)}
+                  rechts={p.auchOhneMenge ? de.einkauf.mitBedarf(zahl) : zahl}
                   aktiv={p.abgehakt}
-                  onPress={() =>
-                    aktion({
-                      typ: 'einkaufHaken',
-                      zutatId: p.zutat.id,
-                      aktiv: !p.abgehakt,
-                      // Gemerkt wird der ganze Bedarf, auch wenn nur noch die Differenz offen war.
-                      menge: menge === null ? null : menge + (p.schonAbgehakt ?? 0),
-                      bis,
-                    })
-                  }
+                  onPress={() => hake(p)}
                 />
               );
             })}
           </Karte>
         </Abschnitt>
       ))}
+
+      {ohnePosten.length > 0 ? (
+        <Abschnitt titel={de.einkauf.nichtAufListe}>
+          <Karte style={styles.liste}>
+            <Text style={styles.hinweis}>{de.einkauf.nichtAufListeHinweis}</Text>
+            {ohnePosten.map((h) => (
+              <Hakenzeile
+                key={h.zutatId}
+                titel={h.zutat?.name ?? h.zutatId}
+                zusatz={GRUND[h.grund]}
+                aktiv
+                onPress={() =>
+                  aktion({ typ: 'einkaufHaken', zutatId: h.zutatId, aktiv: false, menge: null, bis })
+                }
+              />
+            ))}
+          </Karte>
+        </Abschnitt>
+      ) : null}
 
       {frei.length > 0 ? (
         <Abschnitt titel={de.eigenes.sonstiges}>
@@ -162,15 +175,8 @@ export default function Einkauf() {
                 key={f.schluessel}
                 titel={f.text}
                 zusatz={de.einkauf.fuer(f.rezept)}
-                aktiv={f.schluessel in zustand.einkaufAbgehakt}
-                onPress={() =>
-                  aktion({
-                    typ: 'einkaufHaken',
-                    zutatId: f.schluessel,
-                    aktiv: !(f.schluessel in zustand.einkaufAbgehakt),
-                    menge: null,
-                  })
-                }
+                aktiv={f.abgehakt}
+                onPress={() => aktion({ typ: 'einkaufFreiHaken', planId: f.planId, zeile: f.zeile, aktiv: !f.abgehakt })}
               />
             ))}
           </Karte>
@@ -194,7 +200,7 @@ export default function Einkauf() {
                 accessibilityLabel={de.einkauf.entfernen(e.text)}
                 hitSlop={10}
                 style={styles.weg}>
-                <Text style={styles.wegText}>✕</Text>
+                <Text style={styles.wegText}>{de.zeichen.entfernen}</Text>
               </Pressable>
             </View>
           ))}
@@ -202,7 +208,7 @@ export default function Einkauf() {
             <TextInput
               value={eingabe}
               onChangeText={setEingabe}
-              onSubmitEditing={() => hinzu(eingabe)}
+              onSubmitEditing={hinzuAusFeld}
               placeholder={de.einkauf.eigenePlatzhalter}
               placeholderTextColor={Basis.textGedaempft}
               accessibilityLabel={de.einkauf.eigenePlatzhalter}
@@ -210,7 +216,7 @@ export default function Einkauf() {
               maxLength={60}
               style={styles.eingabe}
             />
-            <Knopf titel={de.einkauf.hinzufuegen} deaktiviert={!eingabe.trim()} onPress={() => hinzu(eingabe)} />
+            <Knopf titel={de.einkauf.hinzufuegen} deaktiviert={!eingabe.trim()} onPress={hinzuAusFeld} />
           </View>
         </Karte>
       </Abschnitt>
@@ -219,22 +225,24 @@ export default function Einkauf() {
         <Abschnitt titel={de.einkauf.haeufig}>
           <View style={styles.chips}>
             {haeufig.map((name) => (
-              <Chip key={name} titel={`+ ${name}`} onPress={() => hinzu(name)} />
+              <Chip key={name} titel={`${de.zeichen.plus} ${name}`} onPress={() => hinzu(name)} />
             ))}
           </View>
         </Abschnitt>
       ) : null}
 
-      {erledigt > 0 ? (
+      {stand.abschliessbar ? (
         <View style={styles.block}>
           <Knopf
             titel={de.einkauf.abschliessen}
-            onPress={() => aktion({ typ: 'einkaufAbschliessen', heute, ...abschluss })}
+            onPress={() =>
+              // Was gebucht wird, bestimmt der Reducer aus dem aktuellen Stand. Gekauft ist heute, frisch bestimmt.
+              aktion({ typ: 'einkaufAbschliessen', heute, bis, kaufdatum: alsTag(new Date()), rezeptNach, katalog })
+            }
           />
-          <Text style={styles.hinweis}>{de.einkauf.abschliessenHinweis(inVorrat, erledigt - inVorrat)}</Text>
-          {abschluss.behalten.length > 0 ? (
-            <Text style={styles.hinweis}>{de.einkauf.abschliessenOffen(abschluss.behalten.length)}</Text>
-          ) : null}
+          <Text style={styles.hinweis}>{de.einkauf.abschliessenHinweis(inVorrat, sonst)}</Text>
+          {offenBehalten > 0 ? <Text style={styles.hinweis}>{de.einkauf.abschliessenOffen(offenBehalten)}</Text> : null}
+          {unklarBehalten > 0 ? <Text style={styles.hinweis}>{de.einkauf.abschliessenUnklar(unklarBehalten)}</Text> : null}
         </View>
       ) : null}
     </ScrollView>
@@ -278,8 +286,9 @@ const styles = StyleSheet.create({
     gap: Abstand.s,
   },
   weg: {
-    width: 36,
-    height: 36,
+    // Mindestens 44 × 44 als Tippfläche, und mitwachsend bei großer Schrift.
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -77,7 +77,7 @@ describe('Katalogwechsel (S8-2, Codex-Befund zum Katalogupdate)', () => {
     typ: 'planHinzu',
     eintrag: { id: 'p1', datum: HEUTE, mahlzeit: 'Abendessen', rezeptId: eigen.id, portionen: 2, gekocht: false },
   });
-  zustand = reduziere(zustand, { typ: 'einkaufHaken', zutatId: 'feta', aktiv: true, menge: 200 });
+  zustand = reduziere(zustand, { typ: 'einkaufHaken', zutatId: 'feta', aktiv: true, menge: 200, einheit: 'g', bis: HEUTE });
   zustand = reduziere(zustand, { typ: 'vorratSetzen', zutatId: 'salatgurke', vorhanden: true, heute: HEUTE });
   const gespeichert = JSON.parse(JSON.stringify(zustand));
 
@@ -90,7 +90,7 @@ describe('Katalogwechsel (S8-2, Codex-Befund zum Katalogupdate)', () => {
   it('behält alle Nutzerdaten, auch die zu Zutaten, die es nicht mehr gibt', () => {
     const geladen = ausGespeichertem(gespeichert);
     expect(geladen.eigeneRezepte[0].zutaten.map((z) => z.zutat_id)).toEqual(['feta', 'milch', 'salatgurke']);
-    expect(geladen.einkaufAbgehakt).toEqual({ feta: 200 });
+    expect(geladen.einkaufHaken).toEqual({ feta: { menge: 200, einheit: 'g', bis: HEUTE } });
     expect(geladen.vorrat.salatgurke?.vorhanden).toBe(true);
     expect(geladen.plan).toHaveLength(1);
   });
@@ -125,7 +125,8 @@ describe('Gespeicherte Tabellen werden Eintrag für Eintrag geprüft (S8-2)', ()
     });
     expect(geladen.vorrat).toEqual({ ei: { vorhanden: true }, feta: { vorhanden: true, gekauftAm: HEUTE } });
     expect(geladen.rezeptstatus).toEqual({ a: { magIchNicht: true }, c: { zuletztGekocht: HEUTE } });
-    expect(geladen.kaufzaehler).toEqual({ milch: { name: 'Milch', zahl: 3 } });
+    // Alte Zähler (nach Namen) werden Texteinträge (Datenstand 3).
+    expect(geladen.kaufzaehler).toEqual({ 'text:milch': { name: 'Milch', zahl: 3 } });
     expect(ausGespeichertem({ vorrat: [1, 2], kaufzaehler: [] })).toMatchObject({ vorrat: {}, kaufzaehler: {} });
   });
 });
@@ -144,7 +145,7 @@ describe('Katalog bleibt für gespeicherte Daten stabil (docs/entscheidungen/000
       einkaufAbgehakt: { feta: true, milch: 200 },
       plan: [{ id: 'p', datum: HEUTE, mahlzeit: 'Abendessen', notiz: 'Reste', portionen: 2, gekocht: false }],
     });
-    expect(geladen.einkaufAbgehakt).toEqual({ milch: 200 });
+    expect(geladen.einkaufHaken).toEqual({ milch: { menge: 200, bis: expect.any(String) } });
     expect(geladen.plan).toHaveLength(1);
   });
 });

@@ -12,7 +12,6 @@ import {
 } from '@/lib/import';
 import { MAX_REZEPTPORTIONEN, mengeImRezept, portionsfaktor } from '@/lib/mengen';
 import { alsKarte, MITGELIEFERTE_ZUTATEN } from '@/lib/rezepte';
-import { einmalGleichzeitig } from '@/lib/timer';
 import { ausGespeichertem, pruefeEigenesRezept, reduziere, STARTZUSTAND } from '@/lib/zustand';
 
 const katalog = MITGELIEFERTE_ZUTATEN;
@@ -134,6 +133,8 @@ describe('Abruf mit nachgestellten Antworten (I4)', () => {
   const antwort = (text: string, teile: { ok?: boolean; laenge?: string } = {}) =>
     ({
       ok: teile.ok ?? true,
+      // Ohne Weiterleitung kommt die Antwort von der abgerufenen Adresse (I4, dritte Prüfrunde).
+      redirected: false,
       headers: { get: (name: string) => (name.toLowerCase() === 'content-length' ? (teile.laenge ?? null) : null) },
       text: async () => text,
     }) as unknown as Response;
@@ -208,38 +209,35 @@ describe('Eigene Rezepte: nach Geschmack (M4)', () => {
 });
 
 describe('Timer: Doppelstart und Rezeptänderung (S5-2)', () => {
-  it('führt einen zweiten Start desselben Schritts nicht aus, solange der erste läuft', async () => {
-    let fertig: () => void = () => {};
-    const geplant: string[] = [];
-    const erster = einmalGleichzeitig('r:0', async () => {
-      geplant.push('eins');
-      await new Promise<void>((ja) => {
-        fertig = ja;
-      });
-    });
-    const zweiter = await einmalGleichzeitig('r:0', async () => {
-      geplant.push('zwei');
-    });
-    expect(zweiter).toBe(false);
+  const timer = (id: string, rezeptId: string, schritt: number, endeMs: number, dauer: number) => ({
+    id,
+    rezeptId,
+    schritt,
+    endeMs,
+    dauer,
+    mitteilung: 'offen' as const,
+  });
+
+  it('führt einen zweiten Start desselben Schritts nicht aus, solange der erste läuft', () => {
+    // Zwei Tipps kurz nacheinander kommen beide im Zustand an. Nur der erste legt einen Timer an.
+    let z = reduziere(STARTZUSTAND, { typ: 'timerStart', runde: 0, timer: timer('eins', 'r', 0, 5000, 60) });
+    z = reduziere(z, { typ: 'timerStart', runde: 0, timer: timer('zwei', 'r', 0, 6000, 60) });
+    expect(z.timer.map((t) => t.id)).toEqual(['eins']);
     // Ein anderer Schritt ist nicht gesperrt.
-    await expect(einmalGleichzeitig('r:1', async () => {})).resolves.toBe(true);
-    fertig();
-    await expect(erster).resolves.toBe(true);
-    expect(geplant).toEqual(['eins']);
-    // Danach ist der Schritt wieder frei, auch nach einem Fehler.
-    await expect(
-      einmalGleichzeitig('r:0', async () => {
-        throw new Error('Planung gescheitert');
-      })
-    ).rejects.toThrow();
-    await expect(einmalGleichzeitig('r:0', async () => {})).resolves.toBe(true);
+    z = reduziere(z, { typ: 'timerStart', runde: 0, timer: timer('drei', 'r', 1, 6000, 60) });
+    expect(z.timer.map((t) => t.id)).toEqual(['eins', 'drei']);
+    // Nach dem Beenden ist der Schritt wieder frei.
+    z = reduziere(z, { typ: 'timerStopp', id: 'eins' });
+    z = reduziere(z, { typ: 'timerStart', runde: 0, timer: timer('vier', 'r', 0, 7000, 60) });
+    expect(z.timer.map((t) => t.id).sort()).toEqual(['drei', 'vier']);
   });
 
   const eigen = { id: 'eigen-a', titel: 'Suppe', zutaten: [], schritte: [{ text: 'Kochen', timer_sekunden: 600 }] };
   const mitTimer = () => {
     let z = reduziere(STARTZUSTAND, { typ: 'eigenesRezeptSpeichern', rezept: pruefeEigenesRezept(eigen)! });
-    z = reduziere(z, { typ: 'timerStart', timer: { rezeptId: 'eigen-a', schritt: 0, endeMs: 5000, dauer: 600 } });
-    return reduziere(z, { typ: 'timerStart', timer: { rezeptId: 'anderes', schritt: 1, endeMs: 9000, dauer: 60 } });
+    // Das Speichern des Rezepts hat einen Kochvorgang beendet. Ein neuer Start trägt die neue Runde.
+    z = reduziere(z, { typ: 'timerStart', runde: z.kochrunde['eigen-a'], timer: timer('t1', 'eigen-a', 0, 5000, 600) });
+    return reduziere(z, { typ: 'timerStart', runde: 0, timer: timer('t2', 'anderes', 1, 9000, 60) });
   };
 
   it('merkt sich die Startdauer über Speichern und Laden', () => {

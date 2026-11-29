@@ -183,18 +183,22 @@ describe('Eigene Rezepte im Zustand (I5, S7-3, S7-4, S8-2)', () => {
     });
     expect(freiePosten(anfrage())).toEqual([
       {
-        schluessel: 'frei:p1:0:1 Becher Schmand',
+        schluessel: 'p1:0:1 Becher Schmand',
         planId: 'p1',
         zeile: '0:1 Becher Schmand',
         text: '1 Becher Schmand',
         rezept: 'Omas Auflauf',
+        abgehakt: false,
       },
     ]);
+    z = reduziere(z, { typ: 'einkaufFreiHaken', planId: 'p1', zeile: '0:1 Becher Schmand', aktiv: true });
     z = reduziere(z, {
       typ: 'einkaufAbschliessen',
       heute: '2026-11-30',
-      gekauft: [],
-      freiGekauft: [{ planId: 'p1', zeile: '0:1 Becher Schmand' }],
+      bis: '2026-12-06',
+      kaufdatum: '2026-11-30',
+      rezeptNach: alsKarte(z.eigeneRezepte),
+      katalog: alsKarte(MITGELIEFERTE_ZUTATEN),
     });
     expect(freiePosten(anfrage())).toEqual([]);
     expect(ausGespeichertem(JSON.parse(JSON.stringify(z))).plan[0].freiErledigt).toEqual(['0:1 Becher Schmand']);

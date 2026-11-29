@@ -7,6 +7,7 @@ import { Rezeptkarte } from '@/components/rezeptkarte';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { de } from '@/i18n/de';
 import { filtereRezepte, hatAktivenFilter, type Rezeptfilter } from '@/lib/filter';
+import { ernaehrungName, mahlzeitName, schwerpunktName } from '@/lib/begriffe';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, SCHWERPUNKTE } from '@/lib/rezepte';
 import { useDaten, useStore } from '@/store/store';
 
@@ -47,7 +48,7 @@ export default function Rezepte() {
         {MAHLZEITEN.map((mahlzeit) => (
           <Chip
             key={mahlzeit}
-            titel={mahlzeit}
+            titel={mahlzeitName(mahlzeit)}
             aktiv={filter.mahlzeit === mahlzeit}
             onPress={() =>
               setFilter((alt) => ({ ...alt, mahlzeit: alt.mahlzeit === mahlzeit ? undefined : mahlzeit }))
@@ -71,7 +72,7 @@ export default function Rezepte() {
         {ERNAEHRUNGSFORMEN.map((form) => (
           <Chip
             key={form}
-            titel={form}
+            titel={ernaehrungName(form)}
             aktiv={ernaehrung.includes(form)}
             onPress={() =>
               setFilter((alt) => {
@@ -89,7 +90,7 @@ export default function Rezepte() {
         {SCHWERPUNKTE.map((schwerpunkt) => (
           <Chip
             key={schwerpunkt}
-            titel={schwerpunkt}
+            titel={schwerpunktName(schwerpunkt)}
             aktiv={filter.schwerpunkt === schwerpunkt}
             onPress={() =>
               setFilter((alt) => ({

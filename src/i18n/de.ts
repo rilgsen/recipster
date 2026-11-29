@@ -27,6 +27,37 @@ export const de = {
     weniger: (beschriftung: string) => `${beschriftung} verringern`,
     mehr: (beschriftung: string) => `${beschriftung} erhöhen`,
   },
+  /** Zeichen, die als Bedienelement sichtbar sind. Ihr Name für VoiceOver steht jeweils daneben. */
+  zeichen: {
+    plus: '+',
+    minus: '−',
+    entfernen: '✕',
+    haken: '✓',
+    zurueck: '‹',
+    weiter: '›',
+    /** Trennt Angaben in einer Zeile, etwa „30 Min. · 4 Portionen“. */
+    trenner: ' · ',
+  },
+  /** Anzeigenamen der festen Werte aus den Rezeptdaten. Gespeichert wird weiter der Wert links. */
+  begriffe: {
+    mahlzeit: {
+      Frühstück: 'Frühstück',
+      Mittagessen: 'Mittagessen',
+      Abendessen: 'Abendessen',
+      Snack: 'Snack',
+    } as Record<string, string>,
+    ernaehrung: {
+      vegetarisch: 'vegetarisch',
+      vegan: 'vegan',
+      pescetarisch: 'pescetarisch',
+    } as Record<string, string>,
+    schwerpunkt: {
+      Fitness: 'Fitness',
+      Keto: 'Keto',
+      Fisch: 'Fisch',
+      Familie: 'Familie',
+    } as Record<string, string>,
+  },
   allgemein: {
     schliessen: 'Schließen',
     abbrechen: 'Abbrechen',
@@ -36,10 +67,22 @@ export const de = {
   },
   ladefehler: {
     titel: 'Deine Daten konnten nicht geladen werden',
-    text: 'Plan, Vorrat und eigene Rezepte sind noch gespeichert, ließen sich aber gerade nicht lesen. Es wurde nichts überschrieben.',
+    /** Je Grund aus docs/spec.md §2 „Laden“ ein eigener Text. */
+    text: {
+      lesen:
+        'Plan, Vorrat und eigene Rezepte sind noch gespeichert, ließen sich aber gerade nicht lesen. Es wurde nichts überschrieben.',
+      format:
+        'Die gespeicherten Daten haben eine Form, die diese App nicht kennt. Vielleicht sind sie beschädigt. Es wurde nichts überschrieben.',
+      neuer:
+        'Deine Daten stammen aus einer neueren Version der App. Aktualisiere die App, dann ist alles wieder da. Es wurde nichts überschrieben.',
+    },
     neuLaden: 'Erneut laden',
     leerBeginnen: 'Leer beginnen',
-    leerHinweis: '„Leer beginnen“ ersetzt die gespeicherten Daten. Das lässt sich nicht rückgängig machen.',
+    leerHinweis:
+      '„Leer beginnen“ ersetzt die gespeicherten Daten. Die App legt vorher eine Kopie auf dem Gerät ab, kann sie in dieser Version aber nicht wieder einlesen.',
+    sicherungFehlt:
+      'Die alten Daten ließen sich nicht sichern. Wenn du trotzdem leer beginnst, sind sie endgültig weg.',
+    leerOhneSicherung: 'Trotzdem leer beginnen',
   },
   speicherfehler: {
     titel: 'Nicht gespeichert',
@@ -80,16 +123,29 @@ export const de = {
     imVorrat: (zahl: { vorhanden: number; von: number }) =>
       zahl.von === 0 ? 'Zutaten nicht im Katalog' : `${zahl.vorhanden} von ${zahl.von} Zutaten im Haus`,
     gelockert:
-      'Alle passenden Rezepte waren in den letzten 14 Tagen schon geplant. Deshalb siehst du Wiederholungen.',
-    keinVorschlag:
-      'Für diese Mahlzeit gibt es kein passendes Rezept. Das liegt an deiner Ernährungsauswahl, an „Mag ich nicht“ oder daran, dass es für diese Mahlzeit noch keine Rezepte gibt.',
+      'Alle passenden Rezepte stehen in den 14 Tagen davor oder den 6 Tagen danach schon im Plan. Deshalb siehst du Wiederholungen.',
+    /** Ein Text je Grund aus W4. Genannt wird der Filter, der als erster alles ausschließt. */
+    keinVorschlag: {
+      keineZurMahlzeit: 'Für diese Mahlzeit gibt es noch keine Rezepte. Trag eine Notiz ein oder leg ein eigenes Rezept an.',
+      ernaehrung:
+        'Zu deiner Ernährungsauswahl gibt es für diese Mahlzeit kein Rezept. Du kannst sie in den Einstellungen ändern.',
+      magIchNicht:
+        'Alle passenden Rezepte für diese Mahlzeit hast du mit „Mag ich nicht“ ausgeschlossen. In den Einstellungen kannst du das zurücknehmen.',
+    },
     eintragTitel: 'Geplantes Gericht',
     oeffnen: 'Rezept ansehen',
     verschieben: 'Auf einen anderen Tag verschieben',
+    verschiebenFrueher: 'Frühere Tage zeigen',
+    verschiebenSpaeter: 'Spätere Tage zeigen',
+    verschiebenZeitraum: (von: string, bis: string) => `${von} bis ${bis}`,
+    /** Markiert einen Tag, an dem dasselbe Rezept schon im Plan steht (W2 gilt nur für Vorschläge). */
+    schonGeplant: 'schon geplant',
+    schonGeplantTag: (tag: string) => `${tag}, dieses Rezept steht hier schon im Plan`,
+    schonGeplantHinweis: 'An Tagen mit „schon geplant“ steht dieses Rezept bereits im Plan. Verschieben geht trotzdem.',
     personen: 'Personen',
     entfernen: 'Aus dem Plan entfernen',
     gekocht: 'Gekocht',
-    rezeptFehlt: 'Rezept nicht mehr vorhanden',
+    rezeptFehlt: 'Rezept nicht mehr verfügbar',
     wahlTitel: 'Rezept wählen',
     einplanen: 'In die Woche einplanen',
     einplanenTitel: 'Wann möchtest du das kochen?',
@@ -134,6 +190,8 @@ export const de = {
     timer: (minuten: number) => `Timer ${minuten} Min.`,
     quelle: 'Quelle',
     bildHinweis: 'Serviervorschlag, mit KI erzeugt',
+    /** Kurzes Zeichen auf kleinen Rezeptbildern in Listen (S2-5). VoiceOver liest bildHinweis. */
+    bildMarke: 'KI-Bild',
   },
   einkauf: {
     titel: 'Einkaufsliste',
@@ -166,6 +224,18 @@ export const de = {
       zahl === 1
         ? '1 Zutat bleibt offen, weil noch ein Rest fehlt.'
         : `${zahl} Zutaten bleiben offen, weil noch ein Rest fehlt.`,
+    abschliessenUnklar: (zahl: number) =>
+      zahl === 1
+        ? '1 abgehakte Zutat bleibt abgehakt, weil die App ihre Menge nicht berechnen kann.'
+        : `${zahl} abgehakte Zutaten bleiben abgehakt, weil die App ihre Menge nicht berechnen kann.`,
+    nichtAufListe: 'Abgehakt, aber nicht mehr auf der Liste',
+    nichtAufListeHinweis: 'Antippen nimmt den Haken weg.',
+    grundNichtGebraucht: 'Im Zeitraum nicht mehr gebraucht. Wandert beim Abschluss in den Vorrat.',
+    grundUnklar: 'Menge lässt sich nicht berechnen. Bleibt abgehakt.',
+    grundUnbekannt: 'Diese Zutat gibt es in der App nicht mehr. Bleibt abgehakt.',
+    frueherAbgehakt: 'War schon abgehakt, die Menge passt aber nicht mehr zum Bedarf. Bitte neu abhaken.',
+    hakenUnklar: 'Ein Teil der Menge lässt sich nicht berechnen. Bleibt beim Abschluss abgehakt.',
+    mitBedarf: (menge: string) => `${menge} + nach Bedarf`,
     eigene: 'Eigene Einträge',
     eigenePlatzhalter: 'Ich brauche noch …',
     hinzufuegen: 'Hinzufügen',
@@ -217,7 +287,14 @@ export const de = {
       zuGross: 'Diese Seite ist zu groß zum Einlesen. Du kannst das Rezept unten von Hand eintragen.',
       keineDaten:
         'Auf dieser Seite hat die App kein Rezept zum Einlesen gefunden. Du kannst es unten von Hand eintragen.',
+      herkunft:
+        'Die Seite hat nicht verraten, von welcher Adresse das Rezept am Ende kam. Ohne sichere Quelle übernimmt die App nichts. Öffne das Rezept im Browser und kopiere den Link aus der Adresszeile.',
     },
+    mehrere: 'Auf dieser Seite stehen mehrere Rezepte. Welches möchtest du übernehmen?',
+    importWartet:
+      'Das Rezept von der Seite ist da. Du hast inzwischen etwas geändert. Soll das Rezept von der Seite deinen Entwurf ersetzen?',
+    importErsetzen: 'Entwurf ersetzen',
+    importBehalten: 'Meinen Entwurf behalten',
     gefunden: (zugeordnet: number, frei: number) =>
       `Gefunden. ${zugeordnet} ${zugeordnet === 1 ? 'Zutat ist' : 'Zutaten sind'} zugeordnet, ${frei} ${frei === 1 ? 'bleibt' : 'bleiben'} freier Text. Bitte prüfe alles, bevor du speicherst.`,
     name: 'Titel',
@@ -237,10 +314,22 @@ export const de = {
     schrittHinzu: 'Schritt hinzufügen',
     entfernen: 'Entfernen',
     speichern: 'Speichern',
-    unvollstaendig: 'Es fehlt noch ein Titel und mindestens eine Zutat oder ein Schritt.',
+    titelFehlt: 'Es fehlt noch ein Titel.',
+    inhaltFehlt: 'Es fehlt noch mindestens eine Zutat oder ein Schritt.',
     mengeFehlt:
       'Bei mindestens einer Zutat fehlt die Menge. Trag eine Zahl ein, zum Beispiel 200, 1,5 oder 1/2, oder wähle „nach Geschmack“.',
     portionenPruefen: 'Die Seite nennt keine eindeutige Portionszahl. Bitte prüfe sie.',
+    portionenZuViele: (genannt: number, hoechstens: number) =>
+      `Die Seite nennt ${genannt} Portionen. Ein Rezept kann höchstens ${hoechstens} haben. Die Mengen gelten aber für ${genannt} Portionen: Passe Mengen und Portionen an, bevor du speicherst.`,
+    portionenStimmen: 'Portionen stimmen',
+    portionenOffen: 'Bitte bestätige zuerst die Portionen, für die die Mengen gelten.',
+    schrittMenge: 'Dieser Schritt nennt eine feste Menge. Sie wird bei anderer Portionszahl nicht umgerechnet.',
+    schritteMitMenge: (anzahl: number) =>
+      anzahl === 1
+        ? 'Ein Schritt nennt eine feste Menge, die nicht umgerechnet wird.'
+        : `${anzahl} Schritte nennen feste Mengen, die nicht umgerechnet werden.`,
+    zutatFehlt: (text: string) =>
+      `Diese Zutat gibt es im Katalog nicht mehr${text ? `: ${text}` : ''}. Sie bleibt gespeichert, wie sie ist. Du kannst sie als freien Text behalten, neu zuordnen oder entfernen.`,
     gekuerzt: 'Das Rezept ist sehr lang. Die App hat nicht alle Zeilen oder nicht den ganzen Text übernommen.',
     loeschen: 'Rezept löschen',
     loeschenFrage: 'Wirklich löschen? Das lässt sich nicht zurücknehmen.',
@@ -293,10 +382,10 @@ export const de = {
     schritt: (nummer: number, anzahl: number) => `Schritt ${nummer} von ${anzahl}`,
     zurueck: 'Zurück',
     weiter: 'Weiter',
-    tipp: 'Tipp vom Koch',
+    tipp: (figur: string) => `Tipp von ${figur}`,
     timerStart: (dauer: string) => `Timer starten (${dauer})`,
     timerStopp: 'Timer beenden',
-    timerOhneMitteilung: 'Für diesen Timer kommt keine Mitteilung. Er läuft nur in der App.',
+    timerOhneMitteilung: 'Für diesen Timer kommt keine Mitteilung. Er meldet sich nur hier in der App.',
     timerLaeuft: (rest: string) => `Timer läuft: ${rest}`,
     timerFertig: 'Timer abgelaufen',
     timerSchritt: (nummer: number, rest: string) => `Schritt ${nummer}: ${rest}`,
@@ -305,21 +394,29 @@ export const de = {
     mitteilungTitel: (rezept: string) => `Timer fertig: ${rezept}`,
     mitteilungText: (nummer: number) => `Schritt ${nummer} ist so weit.`,
     ohneMitteilung:
-      'Mitteilungen sind aus. Der Timer läuft nur, solange die App offen ist. Einschalten kannst du sie in den iPhone-Einstellungen.',
-    ohneMitteilungHier: 'In dieser Vorschau gibt es keine Mitteilungen. Der Timer läuft nur, solange die Seite offen ist.',
+      'Mitteilungen sind aus. Der Timer läuft trotzdem weiter, meldet sich aber nur hier in der App. Einschalten kannst du sie in den iPhone-Einstellungen.',
+    ohneMitteilungHier: 'In dieser Vorschau gibt es keine Mitteilungen. Der Timer meldet sich nur hier auf der Seite.',
+    mitteilungWiederAn: 'Mitteilungen sind wieder an. Der nächste Timer meldet sich auch bei gesperrtem iPhone.',
     stummHinweis:
       'Bei Stummschaltung oder einem Fokus kann sich der Timer lautlos melden. Lass das iPhone beim Kochen am besten laut.',
     portionenHinweis: (personen: number) =>
       `Mengen für ${personen} ${personen === 1 ? 'Person' : 'Personen'}. Zeiten bleiben wie im Rezept.`,
+    festeMenge: (basis: number) =>
+      `Mengen in diesem Schritt gelten für ${basis} ${basis === 1 ? 'Portion' : 'Portionen'} wie im Original. Die Zutatenliste ist umgerechnet.`,
     zutaten: 'Zutaten anzeigen',
     zutatenAus: 'Zutaten ausblenden',
-    ohneSchritte: 'Für dieses Rezept gibt es keine Schritte.',
+    ohneSchritte: 'Für dieses Rezept gibt es keine Schritte. Hier sind die Zutaten, und wenn das Essen fertig ist, tippe auf „Fertig gekocht“.',
+    weiterkochen: 'Weiterkochen',
+    laufendHeute: (anzahl: number) => `${anzahl} Timer`,
+    naechsterIn: (rest: string) => `nächster in ${rest}`,
+    abgelaufenHeute: 'abgelaufen, bitte nachsehen',
   },
   gekocht: {
     knopf: 'Fertig gekocht',
     titel: 'Was ist aufgebraucht?',
     hinweis: 'Aufgebrauchte Zutaten verschwinden aus dem Vorrat und kommen beim nächsten Mal wieder auf die Liste.',
     bestaetigen: 'Bestätigen',
+    keineZutaten: 'Dieses Rezept hat keine Zutaten aus dem Katalog, die der Vorrat kennt. Es gibt nichts auszubuchen.',
   },
   einstellungen: {
     titel: 'Einstellungen',
@@ -330,9 +427,10 @@ export const de = {
     personenHinweis:
       'Neue Rezepte und neue Planeinträge starten mit dieser Zahl. Was schon im Plan steht, behält seine Personenzahl.',
     ernaehrung: 'Ernährung',
-    ernaehrungHinweis: 'Vorschläge und die Rezeptliste zeigen nur Passendes.',
+    ernaehrungHinweis: 'Vorschläge, die Rezeptliste und „Aus Rezepten wählen“ zeigen nur Passendes.',
     magIchNicht: 'Mag ich nicht',
     magIchNichtLeer: 'Du hast noch kein Rezept ausgeschlossen.',
+    rezeptNichtVerfuegbar: 'Rezept nicht mehr verfügbar',
     zuruecknehmen: 'Zurücknehmen',
     bilder: 'Rezeptbilder',
     bilderHinweis:

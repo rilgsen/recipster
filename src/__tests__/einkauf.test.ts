@@ -1,4 +1,4 @@
-import { berechneEinkaufsliste, haeufigGekauft, mitHaken, nachAbteilung } from '@/lib/einkauf';
+import { berechneEinkaufsliste, haeufigGekauft, mitHaken as verbinde, nachAbteilung, type Posten } from '@/lib/einkauf';
 import type { Zutat } from '@/lib/katalog';
 import { alsKarte, MITGELIEFERTE_REZEPTE, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import { aufgebrauchtVorschlag, baldAufbrauchen, istVorhanden, vorwarnTage } from '@/lib/vorrat';
@@ -50,6 +50,13 @@ function liste(plan: Planeintrag[], vorrat: Zustand['vorrat'] = {}, mitVorhanden
     bis: '2026-12-06',
     mitVorhandenen,
   });
+}
+
+/** Verbindet jeden Posten mit seinem Haken. Haken als Zutat → Menge, alle bis zum Ende der Woche. */
+function mitHaken(posten: readonly Posten[], haken: Record<string, number | null>) {
+  return posten.map((p) =>
+    verbinde(p, p.zutat.id in haken ? { menge: haken[p.zutat.id], bis: '2026-12-06' } : undefined, '2026-12-06')
+  );
 }
 
 const menge = (posten: ReturnType<typeof liste>, id: string) => posten.find((p) => p.zutat.id === id)?.menge;
@@ -110,23 +117,23 @@ describe('Vorrat und Einkaufsliste (S4-3)', () => {
 
   it('kennt die meistgekauften Einträge und lässt aus, was schon auf der Liste steht', () => {
     const zaehler = {
-      milch: { name: 'Milch', zahl: 5 },
-      eier: { name: 'Eier', zahl: 9 },
-      brot: { name: 'Brot', zahl: 2 },
+      'text:milch': { name: 'Milch', zahl: 5 },
+      'zutat:ei': { zahl: 9 },
+      'text:brot': { name: 'Brot', zahl: 2 },
     };
-    expect(haeufigGekauft(zaehler, new Set(['milch']))).toEqual(['Eier', 'Brot']);
+    expect(haeufigGekauft(zaehler, katalog, ['milch'])).toEqual(['Eier', 'Brot']);
   });
 });
 
 describe('Haken und Einträge von Hand (S4-2)', () => {
   it('behält Haken und eigene Einträge, wenn sich der Plan ändert', () => {
     let z = reduziere(STARTZUSTAND, { typ: 'planHinzu', eintrag: geplant('1', 'a') });
-    z = reduziere(z, { typ: 'einkaufHaken', zutatId: 'ei', aktiv: true, menge: 3 });
+    z = reduziere(z, { typ: 'einkaufHaken', zutatId: 'ei', aktiv: true, menge: 3, einheit: 'Stück', bis: HEUTE });
     z = reduziere(z, { typ: 'einkaufHandHinzu', id: 'h1', text: 'Spülmittel' });
     z = reduziere(z, { typ: 'einkaufHandHaken', id: 'h1', aktiv: true });
     z = reduziere(z, { typ: 'planHinzu', eintrag: geplant('2', 'b') });
     z = reduziere(z, { typ: 'planEntfernen', id: '1' });
-    expect(z.einkaufAbgehakt).toEqual({ ei: 3 });
+    expect(z.einkaufHaken).toEqual({ ei: { menge: 3, einheit: 'Stück', bis: HEUTE } });
     expect(z.einkaufHand).toEqual([{ id: 'h1', text: 'Spülmittel', abgehakt: true }]);
   });
 
@@ -175,15 +182,17 @@ describe('Haken und Einträge von Hand (S4-2)', () => {
   });
 
   it('bucht beim Abschließen Gekauftes in den Vorrat und zählt für „Häufig gekauft“', () => {
-    let z = reduziere(STARTZUSTAND, { typ: 'einkaufHaken', zutatId: 'ei', aktiv: true, menge: 3 });
+    let z = reduziere(STARTZUSTAND, { typ: 'planHinzu', eintrag: geplant('1', 'a') });
+    z = reduziere(z, { typ: 'einkaufHaken', zutatId: 'ei', aktiv: true, menge: 3, einheit: 'Stück', bis: HEUTE });
     z = reduziere(z, { typ: 'einkaufHandHinzu', id: 'h1', text: 'Spülmittel' });
     z = reduziere(z, { typ: 'einkaufHandHinzu', id: 'h2', text: 'Brot' });
     z = reduziere(z, { typ: 'einkaufHandHaken', id: 'h1', aktiv: true });
-    z = reduziere(z, { typ: 'einkaufAbschliessen', heute: HEUTE, gekauft: [{ zutatId: 'ei', name: 'Ei' }] });
+    z = reduziere(z, { typ: 'einkaufAbschliessen', heute: HEUTE, bis: HEUTE, kaufdatum: HEUTE, rezeptNach, katalog });
     expect(z.vorrat.ei).toEqual({ vorhanden: true, gekauftAm: HEUTE });
-    expect(z.einkaufAbgehakt).toEqual({});
+    expect(z.einkaufHaken).toEqual({});
     expect(z.einkaufHand.map((e) => e.text)).toEqual(['Brot']);
-    expect(z.kaufzaehler).toEqual({ ei: { name: 'Ei', zahl: 1 }, spülmittel: { name: 'Spülmittel', zahl: 1 } });
+    // Katalogzutaten zählen über ihre Kennung, ohne Katalogtext in den Nutzerdaten.
+    expect(z.kaufzaehler).toEqual({ 'zutat:ei': { zahl: 1 }, 'text:spülmittel': { name: 'Spülmittel', zahl: 1 } });
   });
 });
 

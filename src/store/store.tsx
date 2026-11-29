@@ -19,9 +19,9 @@ import type { Zutat } from '@/lib/katalog';
 import { reduziere, STARTZUSTAND, type Aktion, type Zustand } from '@/lib/zustand';
 
 import { Ladefehler } from '@/components/ladefehler';
-import { Speicherfehler } from '@/components/speicherfehler';
+import { SpeicherfehlerHier } from '@/components/speicherfehler';
 
-import { ladeZustand, speichereZustand } from './speicher';
+import { ladeZustand, sichereRohdaten, speichereZustand, type Ladefehlergrund } from './speicher';
 
 type Inhalt = {
   zustand: Zustand;
@@ -31,10 +31,17 @@ type Inhalt = {
 
 const Kontext = createContext<Inhalt | null>(null);
 
+type Speicherstand = { ungesichert: boolean; erneutSpeichern: () => void };
+const SpeicherKontext = createContext<Speicherstand>({ ungesichert: false, erneutSpeichern: () => undefined });
+
 export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const [zustand, aktion] = useReducer(reduziere, STARTZUSTAND);
   const [geladen, setGeladen] = useState(false);
-  const [ladefehler, setLadefehler] = useState(false);
+  const [ladefehler, setLadefehler] = useState<Ladefehlergrund | null>(null);
+  const [sicherungFehlt, setSicherungFehlt] = useState(false);
+  /** Läuft die Sicherung vor „Leer beginnen“, sind die Knöpfe gesperrt. Sonst könnten sich Laden und Leeren überholen. */
+  const [sichertGerade, setSichertGerade] = useState(false);
+  const beschaeftigt = useRef(false);
   const [versuch, setVersuch] = useState(0);
 
   useEffect(() => {
@@ -45,11 +52,11 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
       }
       if (ergebnis.art === 'fehler') {
         // Nicht speichern: Sonst würde der leere Startzustand die gespeicherten Daten ersetzen.
-        setLadefehler(true);
+        setLadefehler(ergebnis.grund);
         return;
       }
       aktion({ typ: 'geladen', zustand: ergebnis.zustand });
-      setLadefehler(false);
+      setLadefehler(null);
       setGeladen(true);
     });
     return () => {
@@ -76,19 +83,51 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   const erneutSpeichern = useCallback(() => setSpeicherversuch((n) => n + 1), []);
 
   const neuLaden = useCallback(() => {
-    setLadefehler(false);
+    if (beschaeftigt.current) {
+      return;
+    }
+    setLadefehler(null);
+    setSicherungFehlt(false);
     setVersuch((n) => n + 1);
   }, []);
-  /** Nur auf ausdrücklichen Wunsch: beginnt leer und überschreibt beim nächsten Speichern die alten Daten. */
-  const leerBeginnen = useCallback(() => {
+  /**
+   * Nur auf ausdrücklichen Wunsch: beginnt leer und überschreibt beim nächsten Speichern die alten Daten.
+   * Vorher werden die Rohdaten gesichert. Geht das nicht, fragt der Ladefehler-Bildschirm noch einmal.
+   */
+  const leerBeginnen = useCallback(async (ohneSicherung: boolean) => {
+    if (beschaeftigt.current) {
+      return;
+    }
+    if (!ohneSicherung) {
+      beschaeftigt.current = true;
+      setSichertGerade(true);
+      const gesichert = await sichereRohdaten();
+      beschaeftigt.current = false;
+      setSichertGerade(false);
+      if (!gesichert) {
+        setSicherungFehlt(true);
+        return;
+      }
+    }
     aktion({ typ: 'geladen', zustand: STARTZUSTAND });
-    setLadefehler(false);
+    setLadefehler(null);
+    setSicherungFehlt(false);
     setGeladen(true);
   }, []);
 
   const inhalt = useMemo(() => ({ zustand, aktion, geladen }), [zustand, geladen]);
+  const speicherstand = useMemo(() => ({ ungesichert, erneutSpeichern }), [ungesichert, erneutSpeichern]);
   if (ladefehler) {
-    return <Ladefehler onNeuLaden={neuLaden} onLeerBeginnen={leerBeginnen} />;
+    return (
+      <Ladefehler
+        grund={ladefehler}
+        sicherungFehlt={sicherungFehlt}
+        gesperrt={sichertGerade}
+        onNeuLaden={neuLaden}
+        onLeerBeginnen={() => void leerBeginnen(false)}
+        onLeerOhneSicherung={() => void leerBeginnen(true)}
+      />
+    );
   }
   if (!geladen) {
     // Kein Bildschirm arbeitet mit dem leeren Startzustand, solange die gespeicherten Daten noch laden.
@@ -97,8 +136,11 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
   }
   return (
     <Kontext.Provider value={inhalt}>
-      {ungesichert ? <Speicherfehler onErneut={erneutSpeichern} /> : null}
-      {children}
+      <SpeicherKontext.Provider value={speicherstand}>
+        {/* Über der App. Modals und Blätter zeigen dieselbe Warnung selbst, weil sie diese verdecken. */}
+        <SpeicherfehlerHier />
+        {children}
+      </SpeicherKontext.Provider>
     </Kontext.Provider>
   );
 }
@@ -106,6 +148,11 @@ export function ZustandsAnbieter({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   leer: { flex: 1, backgroundColor: Basis.hintergrund },
 });
+
+/** Ob der letzte Stand gesichert ist, und der Knopf für einen neuen Versuch (S8-2). */
+export function useSpeicherstand(): Speicherstand {
+  return useContext(SpeicherKontext);
+}
 
 export function useStore(): Inhalt {
   const inhalt = useContext(Kontext);

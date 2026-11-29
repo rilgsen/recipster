@@ -25,3 +25,9 @@ Die 22 Meldungen bleiben bis zum nächsten Update des Expo SDK offen, längstens
 - Grund: `npm audit` bietet als Korrektur nur einen Rückschritt auf alte Hauptversionen an (expo 52, jest 29). Das würde die App brechen.
 - Einschätzung des Risikos: glob und minimatch laufen hier nur in Werkzeugen beim Bauen und Testen und verarbeiten nur Pfade aus diesem Repository. In der ausgelieferten App stecken sie nicht. Diese Einschätzung ist eine Eigenprüfung.
 - Was die Ausnahme nicht deckt: jede neue Meldung ab Stufe high. Die bricht die Pipeline weiter ab.
+
+## Neubewertung (ergänzt am 29.11.2026 nach der dritten Prüfung durch Codex)
+
+- Termin: beim nächsten Update des Expo SDK, spätestens am 31.01.2027.
+- Zuständig: der Agent, der das SDK-Update baut, oder spätestens der erste Agent, der nach dem 31.01.2027 einen Pull Request öffnet. Er prüft `npm audit`, schreibt das Ergebnis hier hinein und legt es Rasmus zur Freigabe vor.
+- Durchsetzung: Ab dem 01.02.2027 läuft in der Pipeline zusätzlich `npm audit --audit-level=moderate`. Bestehen die Meldungen dann noch, scheitert jeder Pull Request, bis die Ausnahme bewusst neu bewertet und hier mit neuem Datum eingetragen ist. Eine stillschweigend verlängerte Ausnahme gibt es damit nicht. Wer das Datum verlängert, ändert es in derselben Änderung hier und im Schritt „Frist der Ausnahme für moderate Meldungen“ in `.github/workflows/pruefung.yml`.

@@ -43,6 +43,8 @@ export type Rezeptzutat = {
   menge: number;
   einheit: Rezepteinheit;
   zusatz?: string;
+  /** Nur bei eigenen Rezepten: die Zeile, wie sie auf der Quelle stand (I3). Sie wird nie umgerechnet. */
+  original?: string;
 };
 
 export type Basismenge = { menge: number; einheit: Basiseinheit };

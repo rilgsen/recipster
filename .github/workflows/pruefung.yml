@@ -59,6 +59,15 @@ jobs:
       # "moderate" zu zwei Advisories (glob und minimatch, über expo, jest und jest-expo).
       # Die befristete Ausnahme steht in docs/entscheidungen/0003-sicherheitspruefung.md.
       - run: npm audit --audit-level=high
+      # Die Ausnahme für "moderate" ist befristet (ADR 0003). Ab dem 01.02.2027 scheitert dieser Schritt,
+      # bis die Meldungen behoben sind oder Rasmus eine Verlängerung freigibt.
+      - name: Frist der Ausnahme für moderate Meldungen
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270131 ]; then
+            npm audit --audit-level=moderate
+          else
+            echo "Ausnahme nach ADR 0003 gilt bis 31.01.2027."
+          fi
 
   geheimnisse:
     name: Geheimnisse

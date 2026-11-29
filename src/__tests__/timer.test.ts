@@ -27,26 +27,34 @@ describe('Kochtimer (S5-2)', () => {
   });
 
   it('übersteht Speichern und Laden', () => {
-    const timer = { rezeptId: 'a', schritt: 2, endeMs: endzeit(start, 60), mitteilungId: 'm1' };
-    const z = reduziere(STARTZUSTAND, { typ: 'timerStart', timer });
+    const timer = { id: 'k1', rezeptId: 'a', schritt: 2, endeMs: endzeit(start, 60), dauer: 60, mitteilung: 'geplant' as const };
+    const z = reduziere(STARTZUSTAND, { typ: 'timerStart', runde: 0, timer });
     const geladen = ausGespeichertem(JSON.parse(JSON.stringify(z)));
     expect(geladen.timer).toEqual([timer]);
-    expect(reduziere(geladen, { typ: 'timerStopp', rezeptId: 'a', schritt: 2 }).timer).toEqual([]);
+    expect(reduziere(geladen, { typ: 'timerStopp', id: 'k1' }).timer).toEqual([]);
     expect(ausGespeichertem({ timer: [{ rezeptId: 'a' }] }).timer).toEqual([]);
     expect(ausGespeichertem({ timer: { rezeptId: 'a', schritt: 1, endeMs: 5 } }).timer).toEqual([]);
   });
 
   it('lässt mehrere Timer gleichzeitig laufen, höchstens einen je Schritt (K2, S5-3)', () => {
-    let z = reduziere(STARTZUSTAND, { typ: 'timerStart', timer: { rezeptId: 'a', schritt: 2, endeMs: 100 } });
-    z = reduziere(z, { typ: 'timerStart', timer: { rezeptId: 'a', schritt: 3, endeMs: 200 } });
-    z = reduziere(z, { typ: 'timerStart', timer: { rezeptId: 'b', schritt: 2, endeMs: 300 } });
+    const t = (id: string, rezeptId: string, schritt: number, endeMs: number) => ({
+      id,
+      rezeptId,
+      schritt,
+      endeMs,
+      mitteilung: 'keine' as const,
+    });
+    let z = reduziere(STARTZUSTAND, { typ: 'timerStart', runde: 0, timer: t('1', 'a', 2, 100) });
+    z = reduziere(z, { typ: 'timerStart', runde: 0, timer: t('2', 'a', 3, 200) });
+    z = reduziere(z, { typ: 'timerStart', runde: 0, timer: t('3', 'b', 2, 300) });
     expect(z.timer).toHaveLength(3);
-    z = reduziere(z, { typ: 'timerStart', timer: { rezeptId: 'a', schritt: 2, endeMs: 999 } });
+    // Ein zweiter Start desselben Schritts ändert nichts, auch nicht die Endzeit.
+    z = reduziere(z, { typ: 'timerStart', runde: 0, timer: t('4', 'a', 2, 999) });
     expect(z.timer).toHaveLength(3);
-    expect(z.timer.find((t) => t.rezeptId === 'a' && t.schritt === 2)?.endeMs).toBe(999);
-    z = reduziere(z, { typ: 'timerStopp', rezeptId: 'a', schritt: 3 });
-    expect(z.timer.map((t) => `${t.rezeptId}${t.schritt}`).sort()).toEqual(['a2', 'b2']);
-    expect(naechsterTimer(z.timer)?.rezeptId).toBe('b');
+    expect(z.timer.find((x) => x.rezeptId === 'a' && x.schritt === 2)?.endeMs).toBe(100);
+    z = reduziere(z, { typ: 'timerStopp', id: '2' });
+    expect(z.timer.map((x) => `${x.rezeptId}${x.schritt}`).sort()).toEqual(['a2', 'b2']);
+    expect(naechsterTimer(z.timer)?.rezeptId).toBe('a');
   });
 
   it('merkt sich, dass der Hinweis zur Stummschaltung gezeigt wurde (K3)', () => {
