@@ -7,7 +7,7 @@ import {
   hakeFreieZeile,
   leseHaken,
   leseKaufzaehler,
-  leseZeilen,
+  freieZeilenStand,
   schliesseEinkaufAb,
   vorratGesetzt,
   wandleEinkaufUm,
@@ -515,8 +515,8 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     ...(rezeptId ? { rezeptId } : { notiz }),
     portionen: begrenzePersonen(typeof e.portionen === 'number' ? e.portionen : 2),
     gekocht: Boolean(e.gekocht),
-    ...(leseZeilen(e.freiAbgehakt) ? { freiAbgehakt: leseZeilen(e.freiAbgehakt) } : {}),
-    ...(leseZeilen(e.freiErledigt) ? { freiErledigt: leseZeilen(e.freiErledigt) } : {}),
+    // Eine freie Zeile ist offen, abgehakt oder eingekauft, nie zwei davon zugleich. Eingekauft gewinnt.
+    ...freieZeilenStand(e.freiAbgehakt, e.freiErledigt),
   };
 }
 

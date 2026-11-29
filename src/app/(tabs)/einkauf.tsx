@@ -131,7 +131,9 @@ export default function Einkauf() {
                   zusatz={
                     p.abgehakt && unklar.has(p.zutat.id)
                       ? de.einkauf.hakenUnklar
-                      : p.schonAbgehakt === undefined
+                      : p.frueherAbgehakt
+                        ? de.einkauf.frueherAbgehakt
+                        : p.schonAbgehakt === undefined
                         ? de.einkauf.fuer(p.rezepte.join(', ')) +
                           (p.zutat.stueck_inhalt ? de.einkauf.jeStueck(p.zutat.stueck_inhalt) : '')
                         : de.einkauf.nochDazu(formatiereMenge(p.zutat, p.schonAbgehakt, p.einheit))
@@ -284,8 +286,9 @@ const styles = StyleSheet.create({
     gap: Abstand.s,
   },
   weg: {
-    width: 36,
-    height: 36,
+    // Mindestens 44 × 44 als Tippfläche, und mitwachsend bei großer Schrift.
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

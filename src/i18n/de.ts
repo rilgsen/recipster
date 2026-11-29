@@ -175,6 +175,7 @@ export const de = {
     grundNichtGebraucht: 'Im Zeitraum nicht mehr gebraucht. Wandert beim Abschluss in den Vorrat.',
     grundUnklar: 'Menge lässt sich nicht berechnen. Bleibt abgehakt.',
     grundUnbekannt: 'Diese Zutat gibt es in der App nicht mehr. Bleibt abgehakt.',
+    frueherAbgehakt: 'War schon abgehakt, die Menge passt aber nicht mehr zum Bedarf. Bitte neu abhaken.',
     hakenUnklar: 'Ein Teil der Menge lässt sich nicht berechnen. Bleibt beim Abschluss abgehakt.',
     mitBedarf: (menge: string) => `${menge} + nach Bedarf`,
     eigene: 'Eigene Einträge',

@@ -37,8 +37,9 @@ function istObjekt(wert: unknown): wert is Record<string, unknown> {
   return Boolean(wert) && typeof wert === 'object' && !Array.isArray(wert);
 }
 
+/** Gemerkte Menge eines Hakens: null (ohne Menge) oder eine Zahl über null. Ein Haken über 0 g sagt nichts. */
 function istMenge(wert: unknown): wert is number | null {
-  return wert === null || (typeof wert === 'number' && Number.isFinite(wert) && wert >= 0);
+  return wert === null || (typeof wert === 'number' && Number.isFinite(wert) && wert > 0);
 }
 
 /** Prüft gespeicherte Haken einzeln. Kaputte fallen weg, der Rest bleibt. */
@@ -99,13 +100,22 @@ export function leseZeilen(roh: unknown): string[] | undefined {
   return zeilen.length > 0 ? zeilen : undefined;
 }
 
+/** Stand der freien Zeilen eines Planeintrags beim Laden: abgehakt und eingekauft getrennt, eingekauft gewinnt. */
+export function freieZeilenStand(
+  abgehakt: unknown,
+  erledigt: unknown
+): { freiAbgehakt?: string[]; freiErledigt?: string[] } {
+  const freiErledigt = leseZeilen(erledigt);
+  const freiAbgehakt = leseZeilen(Array.isArray(abgehakt) ? abgehakt.filter((z) => !freiErledigt?.includes(z)) : abgehakt);
+  return { ...(freiAbgehakt ? { freiAbgehakt } : {}), ...(freiErledigt ? { freiErledigt } : {}) };
+}
+
 /**
  * Umwandlung von Datenstand 2 auf 3. Bis Datenstand 2 lagen alle Haken in `einkaufAbgehakt`
  * (Zutat → Menge, freie Zeile „frei:<Planeintrag>:<Zeile>“ → null) und das Ende des Zeitraums in
  * `einkaufHakenBis`. Jetzt hat jeder Haken an einer Katalogzutat sein Ende selbst, und Haken an
- * freien Zeilen stehen am Planeintrag. Alte Haken ohne Ende bekommen den letzten Tag einer
- * 7-Tage-Liste ab dem Ladetag nicht, weil der Ladetag hier nicht bekannt ist: Sie gelten bis zum
- * spätesten bekannten Ende oder, wenn es keines gibt, bis zum heutigen Datum des Geräts.
+ * freien Zeilen stehen am Planeintrag. Alte Haken ohne gültiges Ende gelten bis `heute`. Weil die
+ * Liste immer mindestens bis zum Ende des gewählten Zeitraums rechnet, verkürzt das nichts.
  */
 export function wandleEinkaufUm(
   zustand: Zustand,
@@ -139,7 +149,11 @@ export function wandleEinkaufUm(
     einkaufHaken,
     plan: zustand.plan.map((e) => {
       const zeilen = freiAbgehakt.get(e.id);
-      return zeilen ? { ...e, freiAbgehakt: [...new Set([...(e.freiAbgehakt ?? []), ...zeilen])] } : e;
+      if (!zeilen) {
+        return e;
+      }
+      const neu = [...new Set([...(e.freiAbgehakt ?? []), ...zeilen])].filter((z) => !e.freiErledigt?.includes(z));
+      return neu.length > 0 ? { ...e, freiAbgehakt: neu } : e;
     }),
     datenstand: DATENSTAND_EINKAUF,
   };

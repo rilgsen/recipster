@@ -8,7 +8,6 @@ import {
   type Haken,
 } from '@/lib/einkauf';
 import { freieZeilenNachAenderung } from '@/lib/einkaufszustand';
-import type { Zutat } from '@/lib/katalog';
 import { alsKarte, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import { ausGespeichertem, reduziere, STARTZUSTAND, type Planeintrag, type Zustand } from '@/lib/zustand';
 
@@ -101,8 +100,37 @@ describe('Rechenbasis der Liste (E2, E4)', () => {
       // Abgehakt, als Eier noch in Gramm geführt wurden: 100 g sagen nichts über 2 Stück.
       haken: { ei: { menge: 100, einheit: 'g', bis: WOCHE } },
     }).posten;
-    expect(posten[0]).toMatchObject({ abgehakt: false, menge: 2 });
+    expect(posten[0]).toMatchObject({ abgehakt: false, menge: 2, frueherAbgehakt: true });
     expect(posten[0].schonAbgehakt).toBeUndefined();
+  });
+
+  it('zeigt einen ohne Menge gemerkten Haken an, wenn die Zutat jetzt mit Menge gebraucht wird', () => {
+    const r = rezept('e', [{ zutat_id: 'ei', menge: 2, einheit: 'Stück' }]);
+    const posten = einkaufsstand({
+      plan: [geplant('1', 'e')],
+      rezeptNach: alsKarte([r]),
+      katalog,
+      vorrat: {},
+      von: HEUTE,
+      bis: WOCHE,
+      haken: { ei: { menge: null, bis: WOCHE } },
+    }).posten;
+    expect(posten[0]).toMatchObject({ abgehakt: false, menge: 2, frueherAbgehakt: true });
+  });
+
+  it('rundet einen Rest ab 10 g auf, damit Haken und Rest zusammen den Bedarf decken', () => {
+    const r = rezept('m', [{ zutat_id: 'mozzarella', menge: 25, einheit: 'g' }]);
+    const posten = einkaufsstand({
+      plan: [geplant('1', 'm')],
+      rezeptNach: alsKarte([r]),
+      katalog,
+      vorrat: {},
+      von: HEUTE,
+      bis: WOCHE,
+      // 9,5 g waren abgehakt, gebraucht werden 25 g: Rest 15,5 g, angezeigt als 16 g.
+      haken: { mozzarella: { menge: 9.5, einheit: 'g', bis: WOCHE } },
+    }).posten;
+    expect(posten[0]).toMatchObject({ abgehakt: false, menge: 16, schonAbgehakt: 9.5, bedarf: 25 });
   });
 
   it('zeigt am Summenposten, wenn ein Rezept die Zutat zusätzlich ohne Menge braucht', () => {
@@ -209,10 +237,16 @@ describe('Keine unsichtbaren Haken (Zusage des Modells)', () => {
           ...(z(2) ? { freiAbgehakt: ['0:1 Becher Schmand'] } : {}),
         })
       );
-      const haken: Record<string, { menge: number | null; bis: string }> = {};
+      const haken: Record<string, Haken[string]> = {};
+      const einheiten = [undefined, 'Stück', 'g', 'ml'] as const;
       for (const id of zutaten) {
         if (z(2)) {
-          haken[id] = { menge: z(3) === 0 ? null : z(6), bis: plusTage(HEUTE, z(16)) };
+          const einheit = einheiten[z(einheiten.length)];
+          haken[id] = {
+            menge: z(3) === 0 ? null : 1 + z(300),
+            ...(einheit ? { einheit } : {}),
+            bis: plusTage(HEUTE, z(16)),
+          };
         }
       }
       const vorrat: Zustand['vorrat'] = z(3) === 0 ? { ei: { vorhanden: true } } : {};
@@ -232,6 +266,21 @@ describe('Keine unsichtbaren Haken (Zusage des Modells)', () => {
       for (const id of stand.abschluss.gekauft) {
         expect(sichtbarAbgehakt.has(id)).toBe(true);
       }
+      // Umgekehrt: Was abgehakt zu sehen ist, wird gebucht, außer ein unklarer Bedarf hält es zurück.
+      const grundBehalten = new Map(stand.abschluss.behalten.map((b) => [b.zutatId, b.grund]));
+      for (const p of stand.posten.filter((x) => x.abgehakt)) {
+        expect([p.zutat.id, stand.abschluss.gekauft.includes(p.zutat.id) || grundBehalten.get(p.zutat.id) === 'unklar']).toEqual([
+          p.zutat.id,
+          true,
+        ]);
+      }
+      for (const h of stand.ohnePosten) {
+        expect([h.zutatId, stand.abschluss.gekauft.includes(h.zutatId)]).toEqual([h.zutatId, h.grund === 'nichtGebraucht']);
+      }
+      // Ein Posten mit Haken, der nicht abgehakt ist, sagt das: Rest oder „war schon abgehakt“.
+      for (const p of stand.posten.filter((x) => x.zutat.id in haken && !x.abgehakt)) {
+        expect([p.zutat.id, p.schonAbgehakt !== undefined || p.frueherAbgehakt === true]).toEqual([p.zutat.id, true]);
+      }
       // Jeder Haken wird entweder gebucht oder bleibt mit Grund stehen.
       expect([...stand.abschluss.gekauft, ...stand.abschluss.behalten.map((b) => b.zutatId)].sort()).toEqual(
         Object.keys(haken).sort()
@@ -244,7 +293,12 @@ describe('Keine unsichtbaren Haken (Zusage des Modells)', () => {
   });
 });
 
-describe('Freie Zeilen behalten ihren Stand über Bearbeitungen (E7)', () => {
+/**
+ * Diese Tests prüfen die Regel im Reducer mit Kennungen, wie sie der Editor aus dem Bereich Import und
+ * Editor (Pull Request 16) speichert. Auf diesem Branch allein kommen die Kennungen beim Speichern noch
+ * nicht durch; E7 wirkt in der App erst, wenn beide Pull Requests zusammengeführt sind.
+ */
+describe('Freie Zeilen behalten ihren Stand über Bearbeitungen (E7, Regel mit gespeicherten Kennungen)', () => {
   const alt = rezept('eigen-a', [], 1, ['1 Becher Schmand', '1 Becher Schmand', 'Käse'], ['a', 'b', 'c']);
   const plan = [geplant('p1', 'eigen-a', 0, 1, { freiErledigt: ['a'], freiAbgehakt: ['c'] })];
 
@@ -272,8 +326,8 @@ describe('Freie Zeilen behalten ihren Stand über Bearbeitungen (E7)', () => {
     expect(z.plan[0].freiErledigt).toBeUndefined();
   });
 
-  it('nimmt beim Entfernen eines Planeintrags dessen freie Haken mit', () => {
-    let z: Zustand = { ...STARTZUSTAND, eigeneRezepte: [alt], plan };
+  it('nimmt beim Entfernen eines Planeintrags dessen freie Haken mit, ein anderer Eintrag desselben Rezepts bleibt offen', () => {
+    let z: Zustand = { ...STARTZUSTAND, eigeneRezepte: [alt], plan: [...plan, geplant('p2', 'eigen-a', 1)] };
     z = reduziere(z, { typ: 'planEntfernen', id: 'p1' });
     const stand = einkaufsstand({
       plan: z.plan,
@@ -284,6 +338,11 @@ describe('Freie Zeilen behalten ihren Stand über Bearbeitungen (E7)', () => {
       bis: WOCHE,
       haken: {},
     });
+    expect(stand.frei.map((f) => [f.planId, f.abgehakt])).toEqual([
+      ['p2', false],
+      ['p2', false],
+      ['p2', false],
+    ]);
     expect(stand.abschliessbar).toBe(false);
   });
 
@@ -336,6 +395,18 @@ describe('Umwandlung von Datenstand 2 auf 3', () => {
     expect(ausGespeichertem(JSON.parse(JSON.stringify(geladen)), HEUTE)).toEqual(geladen);
   });
 
+  it('trennt beim Laden abgehakte und eingekaufte freie Zeilen, eingekauft gewinnt', () => {
+    const geladen = ausGespeichertem(
+      {
+        datenstand: 3,
+        eigeneRezepte: [{ id: 'eigen-a', titel: 'A', zutaten: [], freie_zutaten: ['Käse', 'Brot'], schritte: [] }],
+        plan: [geplant('p1', 'eigen-a', 0, 1, { freiAbgehakt: ['0:Käse', '1:Brot'], freiErledigt: ['0:Käse'] })],
+      },
+      HEUTE
+    );
+    expect(geladen.plan[0]).toMatchObject({ freiAbgehakt: ['1:Brot'], freiErledigt: ['0:Käse'] });
+  });
+
   it('prüft Haken im neuen Format einzeln', () => {
     const geladen = ausGespeichertem(
       {
@@ -345,6 +416,7 @@ describe('Umwandlung von Datenstand 2 auf 3', () => {
           milch: { menge: -1, bis: WOCHE },
           feta: { menge: 1, bis: '2026-02-30' },
           brot: 'ja',
+          feta2: { menge: 0, einheit: 'g', bis: WOCHE },
           salz: { menge: null, einheit: 'kg', bis: WOCHE },
         },
         kaufzaehler: { 'zutat:ei': { zahl: 2, name: 'Ei' }, 'text:brot': { name: 'Brot', zahl: 1 }, 'zutat:': { zahl: 1 }, alt: { name: 'X', zahl: 1 } },
@@ -370,6 +442,5 @@ describe('Vorratscheck (V1)', () => {
       mitVorhandenen: true,
     });
     expect(stand.posten.map((p) => p.zutat.id)).toEqual(['ei']);
-    expect((katalog.get('ei') as Zutat).id).toBe('ei');
   });
 });

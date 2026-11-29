@@ -273,6 +273,12 @@ export type Listenposten = Posten & {
   bedarf: number | null;
   /** Bis zu welchem Tag der Bedarf gezählt ist. So weit reicht ein neuer Haken. */
   bis: Tag;
+  /**
+   * Es gibt einen gespeicherten Haken, dessen Menge sich nicht mit dem Bedarf vergleichen lässt
+   * (andere Basiseinheit, oder ohne Menge abgehakt und jetzt mit Menge gebraucht). Der Posten ist
+   * ganz offen, die Liste sagt aber, dass er schon einmal abgehakt war. So bleibt kein Haken unsichtbar.
+   */
+  frueherAbgehakt?: boolean;
 };
 
 /**
@@ -287,19 +293,22 @@ export function mitHaken(p: Posten, haken: Einkaufshaken | undefined, bis: Tag):
     return offen;
   }
   if (haken.einheit && haken.einheit !== p.einheit) {
-    return offen;
+    return { ...offen, frueherAbgehakt: true };
   }
   if (p.menge === null) {
     return { ...offen, abgehakt: true };
   }
   if (haken.menge === null) {
-    return offen;
+    return { ...offen, frueherAbgehakt: true };
   }
   const gemerkt = listenmenge(haken.menge, p.einheit);
   if (p.menge <= gemerkt + 1e-9) {
     return { ...offen, abgehakt: true };
   }
-  const rest = p.einheit === 'Stück' ? p.menge - gemerkt : Math.round((p.menge - gemerkt) * 10) / 10;
+  // Der Rest liegt wie jede Listenmenge auf dem Raster aus M1. Ab 10 g oder ml wird aufgerundet,
+  // damit Rest und abgehakte Menge nie weniger ergeben als den Bedarf.
+  const differenz = Math.round((p.menge - gemerkt) * 10) / 10;
+  const rest = p.einheit === 'Stück' ? p.menge - gemerkt : differenz >= 10 ? Math.ceil(differenz - 1e-9) : differenz;
   return { ...offen, menge: rest, schonAbgehakt: gemerkt };
 }
 
