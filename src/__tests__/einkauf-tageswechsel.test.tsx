@@ -11,11 +11,11 @@ describe('Tageswechsel bei offener App (E1)', () => {
     jest.useRealTimers();
   });
 
-  it('wechselt um Mitternacht auf den neuen Tag, ohne dass die App neu aktiviert wird', () => {
+  it('wechselt um Mitternacht auf den neuen Tag, ohne dass die App neu aktiviert wird', async () => {
     jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
-    const { result } = renderHook(() => useHeute());
+    const { result } = await renderHook(() => useHeute());
     expect(result.current).toBe('2026-11-29');
-    act(() => {
+    await act(async () => {
       jest.advanceTimersByTime(60_000);
     });
     expect(result.current).toBe('2026-11-30');
