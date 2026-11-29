@@ -38,7 +38,7 @@ export function Gekochtblatt({ eintrag, onSchliessen, onFertig, neu }: Props) {
         setGeaendert({});
         onSchliessen();
       }}>
-      <Text style={styles.hinweis}>{de.gekocht.hinweis}</Text>
+      <Text style={styles.hinweis}>{vorschlag.length > 0 ? de.gekocht.hinweis : de.gekocht.keineZutaten}</Text>
       <View style={styles.chips}>
         {vorschlag.map(({ zutat, vorgewaehlt }) => (
           <Chip
