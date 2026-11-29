@@ -14,19 +14,24 @@ export type Rohrezept = {
   schritte: string[];
   /** Die Seite nennt keine eindeutige Portionszahl oder eine, die die App nicht abbilden kann. */
   portionenUnsicher?: boolean;
+  /** Die Seite nennt eindeutig mehr Portionen, als ein Rezept haben kann (M2). Die Mengen gelten für diese Zahl. */
+  portionenQuelle?: number;
   /** Die Seite hat mehr Zeilen oder längere Texte, als die App übernimmt. */
   gekuerzt?: boolean;
 };
 
-export type Importfehler = 'adresse' | 'netz' | 'seite' | 'zuGross' | 'keineDaten';
+export type Importfehler = 'adresse' | 'netz' | 'seite' | 'zuGross' | 'keineDaten' | 'herkunft';
 
-/** Prüft die ganze Adresse. Erlaubt sind nur http und https mit gültigem Rechnernamen und Port. */
+/**
+ * Prüft die ganze Adresse. Erlaubt sind nur http und https mit gültigem Rechnernamen und Port.
+ * Zugangsdaten in der Adresse („nutzer:kennwort@“) werden abgelehnt, sonst stünden sie im Quellenlink.
+ */
 export function pruefeAdresse(eingabe: string): string | null {
   const text = eingabe.trim();
   if (/\s/.test(text)) {
     return null;
   }
-  const teile = /^https?:\/\/(?:[^\s/?#@]*@)?([^\s/?#:@]+)(?::(\d*))?(?:[/?#]|$)/i.exec(text);
+  const teile = /^https?:\/\/([^\s/?#:@]+)(?::(\d*))?(?:[/?#]|$)/i.exec(text);
   if (!teile) {
     return null;
   }
@@ -65,16 +70,72 @@ export function findeRezeptdaten(html: string): Record<string, unknown> | null {
 
 /**
  * Liest das erste brauchbare Rezept einer Seite. Ein unvollständiger erster Knoten
- * verdeckt spätere brauchbare Rezeptdaten nicht.
+ * verdeckt spätere brauchbare Rezeptdaten nicht. Der Import selbst nimmt `waehleRezept`.
  */
 export function leseSeite(html: string): Rohrezept | null {
+  return leseRezepte(html)[0] ?? null;
+}
+
+/** So viele verschiedene Rezepte bietet die App zur Auswahl an. */
+export const MAX_AUSWAHL = 10;
+
+type Fund = { rezept: Rohrezept; kennungen: string[] };
+
+function funde(html: string): Fund[] {
+  const liste: Fund[] = [];
   for (const knoten of findeRezeptknoten(html)) {
     const rezept = leseRezept(knoten);
-    if (rezept) {
-      return rezept;
+    if (!rezept) {
+      continue;
     }
+    // Manche Seiten betten dasselbe Rezept zweimal ein. Gleicher Inhalt zählt als ein Rezept.
+    const inhalt = JSON.stringify([rezept.titel, rezept.zutaten, rezept.schritte, rezept.portionen]);
+    const kennungen = [knoten['@id'], knoten.url].filter((k): k is string => typeof k === 'string');
+    const doppelt = liste.find(
+      (f) => JSON.stringify([f.rezept.titel, f.rezept.zutaten, f.rezept.schritte, f.rezept.portionen]) === inhalt
+    );
+    if (doppelt) {
+      doppelt.kennungen.push(...kennungen);
+      continue;
+    }
+    liste.push({ rezept, kennungen });
   }
-  return null;
+  return liste;
+}
+
+/** Alle verschiedenen brauchbaren Rezepte einer Seite, in der Reihenfolge der Seite. */
+export function leseRezepte(html: string): Rohrezept[] {
+  return funde(html).map((f) => f.rezept);
+}
+
+function ohneSchraegstrich(adresse: string): string {
+  return adresse
+    .trim()
+    .replace(/\/+(?=#|$)/, '')
+    .toLowerCase();
+}
+
+/**
+ * Welches Rezept der Seite gemeint ist (I1). Gibt es genau eines, ist es das. Gibt es mehrere, zählt
+ * nur ein Rezept, dessen Kennung (@id oder url) genau auf den Link zeigt. Sonst wählt der Nutzer.
+ */
+export function waehleRezept(html: string, link: string): { rezept: Rohrezept } | { auswahl: Rohrezept[] } | null {
+  const alle = funde(html);
+  if (alle.length === 0) {
+    return null;
+  }
+  if (alle.length === 1) {
+    return { rezept: alle[0].rezept };
+  }
+  const ziel = ohneSchraegstrich(link);
+  const anker = ziel.includes('#') ? ziel.slice(ziel.indexOf('#')) : '';
+  const zeigtAuf = (kennung: string) =>
+    ohneSchraegstrich(kennung) === ziel || (anker !== '' && kennung.trim().toLowerCase() === anker);
+  const passend = alle.filter((f) => f.kennungen.some(zeigtAuf));
+  if (passend.length === 1) {
+    return { rezept: passend[0].rezept };
+  }
+  return { auswahl: alle.slice(0, MAX_AUSWAHL).map((f) => f.rezept) };
 }
 
 /** So viele Rezeptknoten einer Seite sieht sich die App höchstens an. */
@@ -104,21 +165,47 @@ function sammleRezepte(knoten: unknown, tiefe: number, liste: Record<string, unk
   sammleRezepte(objekt['@graph'], tiefe + 1, liste);
 }
 
+/**
+ * Benannte Zeichenkürzel, die auf Rezeptseiten vorkommen: alle aus Latin-1 (zum Beispiel &eacute;),
+ * Brüche (&frac12;) und die üblichen Satzzeichen. Ein unbekanntes Kürzel bleibt als Text stehen,
+ * damit nichts still verloren geht.
+ */
+const LATIN1 =
+  'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'.split(
+    ' '
+  );
 const ZEICHEN: Record<string, string> = {
+  ...Object.fromEntries(LATIN1.map((name, index) => [`&${name};`, String.fromCharCode(160 + index)])),
+  '&nbsp;': ' ',
+  '&shy;': '',
   '&amp;': '&',
   '&quot;': '"',
-  '&#39;': "'",
   '&apos;': "'",
-  '&nbsp;': ' ',
   '&lt;': '<',
   '&gt;': '>',
-  '&auml;': 'ä',
-  '&ouml;': 'ö',
-  '&uuml;': 'ü',
-  '&Auml;': 'Ä',
-  '&Ouml;': 'Ö',
-  '&Uuml;': 'Ü',
-  '&szlig;': 'ß',
+  '&frac13;': '⅓',
+  '&frac23;': '⅔',
+  '&frac18;': '⅛',
+  '&frac38;': '⅜',
+  '&frac58;': '⅝',
+  '&frac78;': '⅞',
+  '&ndash;': '–',
+  '&mdash;': '—',
+  '&hellip;': '…',
+  '&lsquo;': '‘',
+  '&rsquo;': '’',
+  '&sbquo;': '‚',
+  '&ldquo;': '“',
+  '&rdquo;': '”',
+  '&bdquo;': '„',
+  '&bull;': '•',
+  '&euro;': '€',
+  '&trade;': '™',
+  '&OElig;': 'Œ',
+  '&oelig;': 'œ',
+  '&thinsp;': ' ',
+  '&ensp;': ' ',
+  '&emsp;': ' ',
 };
 
 /** Entfernt Tags und Zeichenkürzel. Das Ergebnis wird nur als Text angezeigt, nie als HTML. */
@@ -136,7 +223,10 @@ export function reinerText(wert: unknown): string {
       // Dezimal (&#252;) und hexadezimal (&#xFC;). Ungültige Zeichennummern werden zu einem Leerzeichen.
       const zahl = /^&#(\d+);$/.exec(kuerzel);
       const hex = /^&#x([0-9a-f]+);$/i.exec(kuerzel);
-      const nummer = zahl ? Number(zahl[1]) : hex ? Number.parseInt(hex[1], 16) : Number.NaN;
+      if (!zahl && !hex) {
+        return kuerzel;
+      }
+      const nummer = zahl ? Number(zahl[1]) : Number.parseInt((hex as RegExpExecArray)[1], 16);
       const gueltig =
         Number.isInteger(nummer) && nummer >= 32 && nummer <= 0x10ffff && !(nummer >= 0xd800 && nummer <= 0xdfff);
       return gueltig ? String.fromCodePoint(nummer) : ' ';
@@ -191,9 +281,13 @@ const MAX_TITEL = 120;
 export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
   const ganzerTitel = reinerText(daten.name);
   const titel = ganzerTitel.slice(0, MAX_TITEL);
-  const alleZutaten = (Array.isArray(daten.recipeIngredient) ? daten.recipeIngredient : [])
-    .map(reinerText)
-    .filter(Boolean);
+  // Meist eine Liste. Manche Seiten liefern einen einzigen Text mit einer Zutat je Zeile.
+  const zutatenRoh = Array.isArray(daten.recipeIngredient)
+    ? daten.recipeIngredient
+    : typeof daten.recipeIngredient === 'string'
+      ? daten.recipeIngredient.split(/\n+|<br\s*\/?>/i)
+      : [];
+  const alleZutaten = zutatenRoh.map(reinerText).filter(Boolean);
   const alleSchritte = schritteAus(daten.recipeInstructions);
   const zutaten = alleZutaten.slice(0, MAX_ZEILEN).map((zeile) => zeile.slice(0, MAX_ZUTAT));
   const schritte = alleSchritte.slice(0, MAX_ZEILEN).map((text) => text.slice(0, MAX_TEXT));
@@ -206,8 +300,7 @@ export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
   if (!titel || (zutaten.length === 0 && schritte.length === 0)) {
     return null;
   }
-  const menge = Array.isArray(daten.recipeYield) ? daten.recipeYield[0] : daten.recipeYield;
-  const { portionen, unsicher } = lesePortionen(typeof menge === 'number' ? String(menge) : reinerText(menge));
+  const { portionen, unsicher, genannt } = lesePortionenAus(daten.recipeYield);
   const minuten =
     minutenAusDauer(daten.totalTime) || minutenAusDauer(daten.cookTime) + minutenAusDauer(daten.prepTime);
   return {
@@ -217,36 +310,83 @@ export function leseRezept(daten: Record<string, unknown>): Rohrezept | null {
     zutaten,
     schritte,
     ...(unsicher ? { portionenUnsicher: true } : {}),
+    ...(genannt !== undefined && genannt > MAX_REZEPTPORTIONEN ? { portionenQuelle: genannt } : {}),
     ...(gekuerzt ? { gekuerzt: true } : {}),
   };
 }
 
 const PORTIONSZAHL = String.raw`(\d+(?:[.,]\d+)?)(?:\s*(?:-|–|bis)\s*(\d+(?:[.,]\d+)?))?`;
+const PORTIONSWORT = String.raw`\s*(?:portion|person|serving)`;
+const STUECKWORT = String.raw`\s*(?:stück|stueck)`;
+/** Zahlen, die neben einer Portionsangabe etwas anderes zählen: Gewicht, Volumen, Form oder Stückzahl. */
+const ANDERE_MENGE =
+  /\d+(?:[.,]\d+)?\s*(?:g|kg|ml|l|cm|gramm|liter|blech|bleche|form|springform|auflaufform|kuchen|torte|laib|stück|stücke|stueck)(?![a-zäöüß])/gi;
+
+type Portionsangabe = { portionen: number; unsicher: boolean; genannt?: number };
 
 /**
- * Liest die Portionszahl aus der Angabe der Seite. Die Portionsbasis bleibt erhalten, sonst stimmen
+ * Liest die Portionszahl aus der Angabe der Seite (I2). Die Portionsbasis bleibt erhalten, sonst stimmen
  * die Mengen je Portion nicht mehr. Eindeutig ist nur eine ganze Zahl, die als Portionen, Personen
- * oder Stück bezeichnet ist oder allein steht. „1 Blech (12 Portionen)“ ergibt 12. Eine Spanne
- * („4–6 Portionen“), eine Kommazahl („2,5 Portionen“) oder eine unbenannte Zahl gilt als unsicher:
- * Die App schlägt die größere beziehungsweise aufgerundete Zahl vor und der Nutzer bestätigt sie.
+ * oder Stück bezeichnet ist oder allein steht, und nur, wenn die Angabe keine zweite, andere
+ * Portionszahl nennt. „1 Blech (12 Portionen)“ ergibt 12, „4 Portionen oder 2 Portionen“ ist unsicher.
+ * Eine Spanne („4–6 Portionen“), eine Kommazahl („2,5 Portionen“), eine unbenannte Zahl oder eine
+ * Zahl außerhalb von 1 bis 48 (M2) gilt als unsicher: Die App schlägt eine Zahl vor und der Nutzer
+ * bestätigt sie, bevor er speichern kann. `genannt` ist die eindeutig genannte Zahl, auch über 48.
  */
 export function lesePortionen(angabe: string): { portionen: number; unsicher: boolean } {
-  const portion = new RegExp(`${PORTIONSZAHL}\\s*(?:portion|person|serving)`, 'i').exec(angabe);
-  const stueck = new RegExp(`${PORTIONSZAHL}\\s*(?:stück|stueck)`, 'i').exec(angabe);
+  const { portionen, unsicher } = portionsangabe(angabe);
+  return { portionen, unsicher };
+}
+
+function portionsangabe(angabe: string): Portionsangabe {
+  const alle = (wort: string) => [...angabe.matchAll(new RegExp(`${PORTIONSZAHL}${wort}`, 'gi'))];
+  const portionen = alle(PORTIONSWORT);
+  const stuecke = alle(STUECKWORT);
   const allein = new RegExp(`^\\s*${PORTIONSZAHL}\\s*$`).exec(angabe);
-  const fund = portion ?? stueck ?? allein ?? new RegExp(PORTIONSZAHL).exec(angabe);
+  const gruppe = portionen.length > 0 ? portionen : stuecke.length > 0 ? stuecke : allein ? [allein] : [];
+  const fund = gruppe[0] ?? new RegExp(PORTIONSZAHL).exec(angabe);
   if (!fund) {
     return { portionen: 2, unsicher: true };
   }
   const spanne = fund[2] !== undefined;
   const wert = Number((fund[2] ?? fund[1]).replace(',', '.'));
   const ganz = Number.isInteger(wert);
-  const genannt = Math.ceil(wert);
-  // „1 Stück (2 Bleche)“: Neben der Stückzahl steht noch eine Zahl, die Angabe ist nicht eindeutig.
-  const weitereZahl = !portion && /\d/.test(angabe.replace(fund[0], ''));
+  const zahl = Math.ceil(wert);
+  // Mehrere Angaben derselben Art mit verschiedenen Zahlen: nicht eindeutig.
+  const verschieden = new Set(gruppe.map((f) => `${f[1]}|${f[2] ?? ''}`)).size > 1;
+  // Neben ausdrücklichen Portionen darf eine weitere Zahl nur erkennbar etwas anderes zählen („1 Blech“,
+  // „à 300 g“, „12 Stück“). Ohne Portionswort ist jede weitere Zahl zu viel. „Für 2 Personen
+  // (4 kleine Portionen)“ und „1 Stück (2 Bleche)“ sind deshalb nicht eindeutig.
+  const ohneGruppe = gruppe.reduce((text, f) => text.replace(f[0], ' '), angabe);
+  const weitereZahl = /\d/.test(portionen.length > 0 ? ohneGruppe.replace(ANDERE_MENGE, ' ') : ohneGruppe);
   const unsicher =
-    genannt < 1 || genannt > MAX_REZEPTPORTIONEN || spanne || !ganz || weitereZahl || (!portion && !stueck && !allein);
-  return { portionen: begrenzeRezeptportionen(genannt >= 1 ? genannt : 2), unsicher };
+    zahl < 1 || zahl > MAX_REZEPTPORTIONEN || spanne || !ganz || verschieden || weitereZahl || gruppe.length === 0;
+  const eindeutig = !spanne && ganz && !verschieden && !weitereZahl && gruppe.length > 0 && zahl >= 1;
+  return {
+    portionen: begrenzeRezeptportionen(zahl >= 1 ? zahl : 2),
+    unsicher,
+    ...(eindeutig ? { genannt: zahl } : {}),
+  };
+}
+
+/**
+ * recipeYield kann eine Zahl, ein Text oder eine Liste sein. Jeder Eintrag einer Liste zählt: Nennen
+ * die Einträge verschiedene Zahlen, ist die Angabe unsicher, und vorgeschlagen wird die größte.
+ */
+function lesePortionenAus(wert: unknown): Portionsangabe {
+  const liste = (Array.isArray(wert) ? wert : [wert])
+    .map((teil) => (typeof teil === 'number' ? String(teil) : reinerText(teil)))
+    .filter(Boolean);
+  if (liste.length === 0) {
+    return { portionen: 2, unsicher: true };
+  }
+  const angaben = liste.map(portionsangabe);
+  const zahlen = new Set(angaben.map((a) => a.genannt ?? a.portionen));
+  if (angaben.length === 1 || (zahlen.size === 1 && angaben.some((a) => !a.unsicher))) {
+    return angaben.find((a) => !a.unsicher) ?? angaben[0];
+  }
+  const groesste = angaben.reduce((a, b) => (b.portionen > a.portionen ? b : a));
+  return { portionen: groesste.portionen, unsicher: true };
 }
 
 export type ZerlegteZeile = {
@@ -263,6 +403,11 @@ export type ZerlegteZeile = {
   klammern?: string[];
   /** Text nach dem ersten Komma, zum Beispiel „gewürfelt“. */
   nachKomma?: string;
+  /**
+   * Die Menge ist nicht eindeutig: eine Spanne („2–3 Zwiebeln“, dann steht hier die größere Zahl)
+   * oder eine Zahl wie „1.000“, die Tausender oder Dezimalpunkt sein kann.
+   */
+  mengeUnsicher?: boolean;
 };
 
 const BRUECHE: Record<string, number> = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
@@ -281,9 +426,9 @@ const EINHEITEN: { muster: RegExp; einheit: Rezepteinheit; faktor: number; gebin
   { muster: /^(bund|bunde)$/i, einheit: 'Stück', faktor: 1, gebinde: 'bund' },
 ];
 
-function leseZahl(text: string): { zahl: number; rest: string } | null {
+function leseZahl(text: string): { zahl: number; rest: string; unsicher?: boolean } | null {
   let rest = text.trim();
-  // „1 1/2“, „1/2“, „1,5“, „1.5“, „1½“, „½“, „2-3“ (dann die größere Zahl).
+  // „1 1/2“, „1/2“, „1,5“, „1.5“, „1½“, „½“, „2-3“ (dann die größere Zahl, als Spanne markiert).
   const gemischt = /^(\d+)\s+(\d+)\s*\/\s*(\d+)\s*/.exec(rest);
   if (gemischt && Number(gemischt[3]) > 0) {
     return {
@@ -297,13 +442,19 @@ function leseZahl(text: string): { zahl: number; rest: string } | null {
   }
   const dezimal = /^(\d+(?:[.,]\d+)?)\s*(?:-|–|bis)\s*(\d+(?:[.,]\d+)?)\s*/.exec(rest);
   if (dezimal) {
-    return { zahl: Number(dezimal[2].replace(',', '.')), rest: rest.slice(dezimal[0].length) };
+    return {
+      zahl: Number(dezimal[2].replace(',', '.')),
+      rest: rest.slice(dezimal[0].length),
+      unsicher: true,
+    };
   }
   const einfach = /^(\d+(?:[.,]\d+)?)\s*([½¼¾⅓⅔])?\s*/.exec(rest);
   if (einfach) {
     return {
       zahl: Number(einfach[1].replace(',', '.')) + (einfach[2] ? BRUECHE[einfach[2]] : 0),
       rest: rest.slice(einfach[0].length),
+      // „1.000 g“ ist auf deutschen Seiten 1000 g, auf englischen 1 g. Das wird nicht geraten.
+      ...(/^\d{1,3}\.\d{3}$/.test(einfach[1]) ? { unsicher: true } : {}),
     };
   }
   const zeichen = /^([½¼¾⅓⅔])\s*/.exec(rest);
@@ -342,6 +493,7 @@ function zerlegeKern(zeile: string): ZerlegteZeile {
   }
   // „400g“ ohne Leerzeichen trennen.
   const rest = zahl.rest.trim();
+  const spanne = zahl.unsicher ? { mengeUnsicher: true } : {};
   const [erstes, ...weitere] = rest.split(/\s+/);
   const fund = EINHEITEN.find((e) => e.muster.test(erstes ?? ''));
   if (fund && weitere.length > 0) {
@@ -351,9 +503,17 @@ function zerlegeKern(zeile: string): ZerlegteZeile {
       einheit: fund.einheit,
       name: weitere.join(' '),
       ...(fund.gebinde ? { gebinde: fund.gebinde } : {}),
+      ...spanne,
     };
   }
-  return { text, menge: zahl.zahl, einheit: 'Stück', name: rest, einheitGeraten: true };
+  return {
+    text,
+    menge: zahl.zahl,
+    einheit: 'Stück',
+    name: rest,
+    einheitGeraten: true,
+    ...spanne,
+  };
 }
 
 function normalisiere(text: string): string {
@@ -403,53 +563,171 @@ function groessenIn(text: string): { menge: number; einheit: 'g' | 'ml' }[] {
   });
 }
 
-function istGroessenangabe(text: string): boolean {
-  return groessenIn(text).length > 0;
-}
+/** Wörter, die neben einer Größe stehen dürfen, ohne etwas über die Ware zu sagen. */
+const FUELLWOERTER = new Set([
+  'ca',
+  'circa',
+  'zirka',
+  'etwa',
+  'je',
+  'jeweils',
+  'à',
+  'a',
+  'insgesamt',
+  'füllmenge',
+  'abtropfgewicht',
+  'nettogewicht',
+  'inhalt',
+]);
 
 /**
- * Nennt die Zeile zu einem Stück oder Gebinde eine eigene Größe („1 Dose Kichererbsen, 100 g Füllmenge“),
- * muss sie zur Größe passen, die der Katalog für ein Stück führt. Sonst wäre „1 Dose“ eine andere Menge.
- * Kennt der Katalog keine Größe, lässt sich das nicht prüfen und es wird nichts übernommen.
+ * Zubereitungshinweise, die die Ware nicht ändern. Nur diese Wörter dürfen hinter dem Komma oder
+ * in Klammern stehen, damit eine Zeile automatisch zugeordnet wird. Alles andere, auch ein hier
+ * unbekanntes Warenmerkmal wie „salzreduziert“, lässt die Zeile frei (I2: Es wird nicht geraten).
+ * Bewusst fehlen Wörter, die aus der Zutat eine andere Ware machen: gekocht, gemahlen, geröstet,
+ * gehobelt, getrocknet, frisch, TK.
+ */
+const ZUBEREITUNG = new Set([
+  'abgespült',
+  'abgetropft',
+  'abgezupft',
+  'aufgetaut',
+  'dick',
+  'dünn',
+  'entkernt',
+  'fein',
+  'feingehackt',
+  'gehackt',
+  'gepresst',
+  'geputzt',
+  'gerieben',
+  'geraspelt',
+  'geschält',
+  'geschmolzen',
+  'geschnitten',
+  'gewaschen',
+  'gewürfelt',
+  'geviertelt',
+  'gezupft',
+  'grob',
+  'halbiert',
+  'in',
+  'kalt',
+  'klein',
+  'kleingeschnitten',
+  'längs',
+  'mundgerecht',
+  'quer',
+  'ringe',
+  'ringen',
+  'scheiben',
+  'scheibchen',
+  'spalten',
+  'streifen',
+  'stücke',
+  'stücken',
+  'und',
+  'verquirlt',
+  'weich',
+  'würfel',
+  'würfeln',
+  'zerbröselt',
+  'zerdrückt',
+  'zerkleinert',
+  'zerlassen',
+  'zimmerwarm',
+]);
+
+function woerter(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[\s.;:/]+/)
+    .map((wort) => wort.trim())
+    .filter(Boolean);
+}
+
+function istReineGroesse(text: string): boolean {
+  if (groessenIn(text).length === 0) {
+    return false;
+  }
+  return woerter(text.replace(GROESSE, ' ')).every((wort) => FUELLWOERTER.has(wort));
+}
+
+function istZubereitung(text: string): boolean {
+  const liste = woerter(text);
+  return liste.length > 0 && liste.every((wort) => ZUBEREITUNG.has(wort));
+}
+
+/** Klammerinhalte und Text hinter dem ersten Komma, an Kommas in einzelne Angaben geteilt. */
+function zusaetze(zerlegt: ZerlegteZeile): { text: string; inKlammern: boolean }[] {
+  const teile = (text: string, inKlammern: boolean) =>
+    text
+      .split(/,(?!\d)/)
+      .map((teil) => teil.trim())
+      .filter(Boolean)
+      .map((teil) => ({ text: teil, inKlammern }));
+  return [...(zerlegt.klammern ?? []).flatMap((k) => teile(k, true)), ...teile(zerlegt.nachKomma ?? '', false)];
+}
+
+/** Alle Größen, die die Zeile in reinen Größenangaben nennt („(ca. 400 g)“, „, 100 g Füllmenge“). */
+function genannteGroessen(zerlegt: ZerlegteZeile): { menge: number; einheit: 'g' | 'ml' }[] {
+  return zusaetze(zerlegt)
+    .filter((z) => istReineGroesse(z.text))
+    .flatMap((z) => groessenIn(z.text));
+}
+
+const nahe = (wert: number, soll: number) => soll > 0 && Math.abs(wert - soll) <= soll * 0.05;
+
+/**
+ * Jede Größe, die die Zeile nennt, muss bis auf 5 Prozent zur Menge der Zeile passen: zur ganzen
+ * Menge in der Basiseinheit („200 g Feta (ca. 200 g)“, „1 EL Butter (14 g)“) oder bei Stück und
+ * Gebinden zur Stückgröße des Katalogs, je Stück oder insgesamt („2 Dosen Kichererbsen (je 400 g)“).
+ * Kennt der Katalog keine passende Größe, lässt sich das nicht prüfen, und es wird nichts übernommen.
  */
 export function fuellmengePasst(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
-  if (zerlegt.einheit !== 'Stück') {
-    return true;
-  }
-  const genannt = groessenIn([...(zerlegt.klammern ?? []), zerlegt.nachKomma ?? ''].join(' '));
+  const genannt = genannteGroessen(zerlegt);
   if (genannt.length === 0) {
     return true;
   }
-  const katalog = groessenIn(zutat.stueck_inhalt ?? '');
-  const stueck = zutat.umrechnung['Stück'];
-  if (katalog.length === 0 && zutat.basis_einheit !== 'Stück' && typeof stueck === 'number') {
-    katalog.push({ menge: stueck, einheit: zutat.basis_einheit });
+  if (zerlegt.menge === undefined || !zerlegt.einheit) {
+    return false;
   }
-  return genannt.every((g) =>
-    katalog.some((k) => k.einheit === g.einheit && Math.abs(k.menge - g.menge) <= k.menge * 0.05)
+  let gesamt: { menge: number; einheit: string } | null = null;
+  try {
+    gesamt = inBasiseinheit(zutat, zerlegt.menge, zerlegt.einheit);
+  } catch {
+    gesamt = null;
+  }
+  const stueck: { menge: number; einheit: string }[] = [];
+  if (zerlegt.einheit === 'Stück') {
+    stueck.push(...groessenIn(zutat.stueck_inhalt ?? ''));
+    const umrechnung = zutat.umrechnung['Stück'];
+    if (stueck.length === 0 && zutat.basis_einheit !== 'Stück' && typeof umrechnung === 'number') {
+      stueck.push({ menge: umrechnung, einheit: zutat.basis_einheit });
+    }
+  }
+  const menge = zerlegt.menge;
+  return genannt.every(
+    (g) =>
+      (gesamt !== null && gesamt.einheit === g.einheit && nahe(g.menge, gesamt.menge)) ||
+      stueck.some((k) => k.einheit === g.einheit && (nahe(g.menge, k.menge) || nahe(g.menge, k.menge * menge)))
   );
 }
 
-/** Wörter, die aus einer Zutat eine andere Ware machen. Stehen sie als Zusatz in der Zeile, wird nicht geraten. */
-const WARENMERKMALE =
-  /(?<![a-zäöüß])(vegan\w*|vegetarisch\w*|pflanzlich\w*|laktosefrei\w*|glutenfrei\w*|fettarm\w*|light|rot\w*|grün\w*|gelb\w*|weiß\w*|geräuchert\w*|getrocknet\w*|tk|tiefgekühlt\w*|dose|glas|ersatz)(?![a-zäöüß])/i;
-
 /**
- * Zusätze der Zeile dürfen der Katalogzutat nicht widersprechen: Eine Angabe in Klammern muss
- * genau so im Namen der Zutat stehen („Erbsen (TK)“). „Feta (vegan)“, „Pesto (rot)“ oder eine Dose
- * mit eigener Füllmenge bleiben freier Text. Nach einem Komma sind Zubereitungshinweise wie
- * „gewürfelt“ erlaubt, Warenmerkmale wie „vegan“ nicht.
+ * Zusätze der Zeile müssen vollständig erkannt sein, damit die Zeile automatisch zugeordnet wird:
+ * eine Angabe in Klammern, die genau so im Katalognamen steht („Erbsen (TK)“), eine reine Größe,
+ * die zur Menge passt, oder ein Zubereitungshinweis wie „fein gewürfelt“. Alles andere, etwa
+ * „Feta (vegan, 200 g)“ oder „Feta, salzreduziert“, bleibt freier Text.
  */
 function zusaetzePassen(zerlegt: ZerlegteZeile, zutat: Zutat): boolean {
   const imNamen = [...`${zutat.name} ${zutat.name_mehrzahl ?? ''}`.matchAll(/\(([^)]*)\)/g)].map((fund) =>
     fund[1].trim().toLowerCase()
   );
-  // Größenangaben wie „(ca. 400 g)“ prüft fuellmengePasst gegen die Stückgröße des Katalogs.
-  const sonstige = (zerlegt.klammern ?? []).filter((angabe) => !istGroessenangabe(angabe));
-  if (sonstige.some((angabe) => !imNamen.includes(angabe.toLowerCase()))) {
-    return false;
-  }
-  return !WARENMERKMALE.test(zerlegt.nachKomma ?? '') && fuellmengePasst(zerlegt, zutat);
+  const erkannt = zusaetze(zerlegt).every(
+    (z) => (z.inKlammern && imNamen.includes(z.text.toLowerCase())) || istReineGroesse(z.text) || istZubereitung(z.text)
+  );
+  return erkannt && fuellmengePasst(zerlegt, zutat);
 }
 
 /**
@@ -461,7 +739,8 @@ export function mengeFuerZuordnung(
   zerlegt: ZerlegteZeile,
   zutat: Zutat
 ): { menge: number; einheit: Rezepteinheit } | null {
-  if (zerlegt.menge === undefined || !(zerlegt.menge > 0) || !zerlegt.einheit) {
+  // Eine Spanne oder „1.000“ nennt keine eindeutige Menge. Der Nutzer trägt sie selbst ein.
+  if (zerlegt.menge === undefined || !(zerlegt.menge > 0) || !zerlegt.einheit || zerlegt.mengeUnsicher) {
     return null;
   }
   if (!erlaubteEinheiten(zutat).includes(zerlegt.einheit) || !gebindePasst(zerlegt, zutat)) {
@@ -515,11 +794,11 @@ export function schlageVor(zeile: string, katalog: readonly Zutat[]): Vorschlag 
 
 /**
  * Liest eine von Hand getippte Menge: „1,5“, „1/2“, „1 1/2“, „½“, „¼“, „¾“.
- * Liefert NaN, wenn der Text keine reine Zahl ist.
+ * Liefert NaN, wenn der Text keine reine, eindeutige Zahl ist („1.000“ kann 1 oder 1000 heißen).
  */
 export function leseMenge(text: string): number {
   const zahl = leseZahl(text);
-  return zahl && zahl.rest.trim() === '' && !/[-–]|bis/.test(text) ? zahl.zahl : Number.NaN;
+  return zahl && !zahl.unsicher && zahl.rest.trim() === '' && !/[-–]|bis/.test(text) ? zahl.zahl : Number.NaN;
 }
 
 /**
@@ -560,4 +839,23 @@ export function sucheZutaten(eingabe: string, katalog: readonly Zutat[], anzahl 
     .sort((a, b) => b.rang - a.rang || a.zutat.name.length - b.zutat.name.length)
     .slice(0, anzahl)
     .map((eintrag) => eintrag.zutat);
+}
+
+/** Mengenwörter, hinter denen in einem Schritt eine feste Menge steht (M4). Zeiten und Grade fehlen bewusst. */
+const SCHRITTEINHEITEN =
+  'g|gr|gramm|kg|kilo|ml|l|liter|el|tl|esslöffel|teelöffel|prise|prisen|stück|stk|dose|dosen|zehe|zehen|bund|becher|packung|packungen|päckchen|tasse|tassen|cup|cups|scheibe|scheiben|handvoll|msp|messerspitze|glas|gläser';
+const SCHRITTZAHL = String.raw`(?:\d+(?:[.,]\d+)?\s*[½¼¾⅓⅔]?|[½¼¾⅓⅔])`;
+
+/**
+ * Nennt der Schritt eine feste Menge, etwa „2 TL Salz“ oder „3 Eier“ (M4)? Solche Mengen rechnet die
+ * App bei anderer Portionszahl nicht um. Im Editor steht deshalb ein Hinweis am Schritt.
+ */
+export function festeMengeIn(text: string, katalog: readonly Zutat[]): boolean {
+  const einheit = new RegExp(`(?<![\\wäöüß])${SCHRITTZAHL}\\s*(?:${SCHRITTEINHEITEN})(?![a-zäöüß])`, 'i');
+  if (einheit.test(text)) {
+    return true;
+  }
+  const zahlUndWort = new RegExp(`(?<![\\wäöüß])${SCHRITTZAHL}\\s+([a-zäöüß-]+)`, 'gi');
+  const namen = new Set(katalog.flatMap(katalognamen));
+  return [...text.matchAll(zahlUndWort)].some((fund) => namen.has(normalisiere(fund[1])));
 }

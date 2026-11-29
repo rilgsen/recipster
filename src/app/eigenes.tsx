@@ -1,20 +1,22 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Abschnitt, Chip, Karte, Knopf, Zaehler } from '@/components/bausteine';
 import { Abstand, Basis, Radius, Schrift } from '@/constants/theme';
 import { useFarben } from '@/hooks/use-farben';
 import { de } from '@/i18n/de';
-import { importiere } from '@/lib/abruf';
+import { importiere, type Importergebnis } from '@/lib/abruf';
 import {
   erlaubteEinheiten,
+  festeMengeIn,
   leseMenge,
   mengeFuerZuordnung,
   schlageVor,
   sucheZutaten,
   zerlegeZutat,
   type Importfehler,
+  type Rohrezept,
 } from '@/lib/import';
 import { ohneMenge, type Rezepteinheit, type Zutat } from '@/lib/katalog';
 import { formatiereZahl, MAX_REZEPTPORTIONEN, MIN_PERSONEN } from '@/lib/mengen';
@@ -23,7 +25,11 @@ import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from '@/lib
 import { EIGEN_PRAEFIX, neueId, pruefeEigenesRezept } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
 
-/** Eine Zutatenzeile im Formular: entweder dem Katalog zugeordnet oder freier Text (I3). */
+/**
+ * Eine Zutatenzeile im Formular: entweder dem Katalog zugeordnet oder freier Text (I3).
+ * Bei einer freien Zeile ist der Schlüssel ihre gespeicherte Kennung (E7). Er bleibt beim Ändern
+ * des Textes gleich. Bei einer zugeordneten Zeile ist `text` die Originalzeile der Quelle.
+ */
 type Zeile = {
   schluessel: string;
   text: string;
@@ -63,14 +69,44 @@ function zeilenAus(rezept: Rezept): Zeile[] {
   return [
     ...rezept.zutaten.map((z) => ({
       schluessel: neueId(),
-      text: '',
+      text: z.original ?? '',
       zutatId: z.zutat_id,
-      menge: formatiereZahl(z.menge),
+      // „nach Geschmack“ hat keine Menge. Eine 0 würde sonst im Feld und im freien Text stehen.
+      menge: z.einheit === 'nach Geschmack' ? '' : formatiereZahl(z.menge),
       einheit: z.einheit,
     })),
-    ...(rezept.freie_zutaten ?? []).map((text) => ({ ...leereZeile(), text })),
+    ...(rezept.freie_zutaten ?? []).map((text, stelle) => ({
+      ...leereZeile(),
+      schluessel: rezept.freie_ids?.[stelle] ?? `${stelle}:${text}`,
+      text,
+    })),
   ];
 }
+
+/** Text einer gelösten Zuordnung ohne Originalzeile, zum Beispiel „200 g Feta“ oder „Salz nach Geschmack“. */
+function textAusZuordnung(zeile: Zeile, zutat: Zutat): string {
+  if (zeile.einheit === 'nach Geschmack') {
+    return `${zutat.name} ${de.mengen.nachGeschmack}`;
+  }
+  return [zeile.menge.trim(), einheitName(zeile.einheit, zutat), zutat.name].filter(Boolean).join(' ');
+}
+
+/**
+ * Gilt die Originalzeile noch? Nur wenn der Nutzer Menge und Einheit seit der Zuordnung nicht geändert hat.
+ * Sonst entsteht der freie Text aus den aktuellen Angaben, damit keine Änderung still verloren geht.
+ */
+function originalNochGueltig(zeile: Zeile, zutat: Zutat): boolean {
+  if (!zeile.text.trim()) {
+    return false;
+  }
+  const vorschlag = mengeFuerZuordnung(zerlegeZutat(zeile.text), zutat);
+  if (!vorschlag) {
+    return zeile.menge.trim() === '' || zeile.einheit === 'nach Geschmack';
+  }
+  return vorschlag.einheit === zeile.einheit && Math.abs(vorschlag.menge - leseMenge(zeile.menge)) < 0.01;
+}
+
+type Wahl = { rezepte: Rohrezept[]; link: string };
 
 function einheitName(einheit: Rezepteinheit, zutat: Zutat): string {
   if (einheit === 'nach Geschmack') {
@@ -106,17 +142,86 @@ export default function Eigenes() {
       ? vorhanden.schritte.map((s) => ({ schluessel: neueId(), text: s.text, timer_sekunden: s.timer_sekunden }))
       : [{ schluessel: neueId(), text: '' }]
   );
-  const [unvollstaendig, setUnvollstaendig] = useState(false);
+  const [titelFehlt, setTitelFehlt] = useState(false);
+  const [inhaltFehlt, setInhaltFehlt] = useState(false);
   const [loeschen, setLoeschen] = useState(false);
+  // Unsichere Portionen aus dem Import: Hinweis, bis der Nutzer sie bestätigt (I2, M2).
+  const [portionenPruefen, setPortionenPruefen] = useState<string | null>(null);
+  const [portionenOffen, setPortionenOffen] = useState(false);
+  // Mehrere Rezepte auf der Seite: Der Nutzer wählt eines (I1).
+  const [wahl, setWahl] = useState<Wahl | null>(null);
+  // Ein Abruf, der fertig wurde, nachdem der Nutzer den Entwurf geändert hat. Er ersetzt nichts ungefragt.
+  const [wartend, setWartend] = useState<Exclude<Importergebnis, { fehler: unknown }> | null>(null);
+
+  // Der aktuelle Entwurf als Text, um zu erkennen, ob er sich während eines Abrufs geändert hat.
+  const entwurf = JSON.stringify([titel, mahlzeit, minuten, portionen, ernaehrung, zeilen, schritte]);
+  const entwurfJetzt = useRef(entwurf);
+  useEffect(() => {
+    entwurfJetzt.current = entwurf;
+  }, [entwurf]);
+  const abruf = useRef(0);
 
   const aendereZeile = (schluessel: string, teile: Partial<Zeile>) =>
     setZeilen((alt) => alt.map((z) => (z.schluessel === schluessel ? { ...z, ...teile } : z)));
 
+  /**
+   * Ein neues Rezept von der Seite ersetzt den ganzen Entwurf. Was der Nutzer zum vorigen Entwurf
+   * angegeben hat (Ernährungsformen, Mahlzeit), gilt nicht für ein anderes Rezept und wird zurückgesetzt.
+   */
+  const uebernimm = (rezept: Rohrezept, quelle: string) => {
+    const neueZeilen = rezept.zutaten.map((text) => zeileAusText(text, zutaten));
+    setLink(quelle);
+    setImportQuelle(quelle);
+    setTitel(rezept.titel);
+    setMahlzeit('Abendessen');
+    setErnaehrung([]);
+    setPortionen(rezept.portionen);
+    setMinuten(rezept.minuten ? String(rezept.minuten) : '');
+    setZeilen(neueZeilen.length > 0 ? neueZeilen : [leereZeile()]);
+    setSchritte(
+      rezept.schritte.length > 0
+        ? rezept.schritte.map((text) => ({ schluessel: neueId(), text }))
+        : [{ schluessel: neueId(), text: '' }]
+    );
+    setPortionenPruefen(
+      rezept.portionenQuelle !== undefined
+        ? de.eigenes.portionenZuViele(rezept.portionenQuelle, MAX_REZEPTPORTIONEN)
+        : rezept.portionenUnsicher
+          ? de.eigenes.portionenPruefen
+          : null
+    );
+    setPortionenOffen(false);
+    setTitelFehlt(false);
+    setInhaltFehlt(false);
+    setMengeFehlt(false);
+    setWahl(null);
+    setWartend(null);
+    const zugeordnet = neueZeilen.filter((z) => z.zutatId).length;
+    const mitMenge = rezept.schritte.filter((text) => festeMengeIn(text, zutaten)).length;
+    setMeldung(
+      de.eigenes.gefunden(zugeordnet, neueZeilen.length - zugeordnet) +
+        (mitMenge > 0 ? ` ${de.eigenes.schritteMitMenge(mitMenge)}` : '') +
+        (rezept.gekuerzt ? ` ${de.eigenes.gekuerzt}` : '')
+    );
+  };
+
+  const anwenden = (ergebnis: Exclude<Importergebnis, { fehler: unknown }>) => {
+    setWartend(null);
+    if ('auswahl' in ergebnis) {
+      setWahl({ rezepte: ergebnis.auswahl, link: ergebnis.link });
+      return;
+    }
+    uebernimm(ergebnis.rezept, ergebnis.link);
+  };
+
   const holen = async () => {
+    const nummer = abruf.current + 1;
+    abruf.current = nummer;
+    const vorher = entwurfJetzt.current;
     setLaedt(true);
     setFehler(null);
     // Die Hinweise zum schon eingelesenen Entwurf bleiben stehen, bis ein neuer Abruf gelingt.
-    let ergebnis: Awaited<ReturnType<typeof importiere>>;
+    let ergebnis: Importergebnis;
     try {
       ergebnis = await importiere(link);
     } catch {
@@ -124,28 +229,19 @@ export default function Eigenes() {
     } finally {
       setLaedt(false);
     }
+    if (nummer !== abruf.current) {
+      return;
+    }
     if ('fehler' in ergebnis) {
       setFehler(ergebnis.fehler);
       return;
     }
-    const neueZeilen = ergebnis.rezept.zutaten.map((text) => zeileAusText(text, zutaten));
-    setLink(ergebnis.link);
-    setImportQuelle(ergebnis.link);
-    setTitel(ergebnis.rezept.titel);
-    setPortionen(ergebnis.rezept.portionen);
-    setMinuten(ergebnis.rezept.minuten ? String(ergebnis.rezept.minuten) : '');
-    setZeilen(neueZeilen.length > 0 ? neueZeilen : [leereZeile()]);
-    setSchritte(
-      ergebnis.rezept.schritte.length > 0
-        ? ergebnis.rezept.schritte.map((text) => ({ schluessel: neueId(), text }))
-        : [{ schluessel: neueId(), text: '' }]
-    );
-    const zugeordnet = neueZeilen.filter((z) => z.zutatId).length;
-    setMeldung(
-      de.eigenes.gefunden(zugeordnet, neueZeilen.length - zugeordnet) +
-        (ergebnis.rezept.portionenUnsicher ? ` ${de.eigenes.portionenPruefen}` : '') +
-        (ergebnis.rezept.gekuerzt ? ` ${de.eigenes.gekuerzt}` : '')
-    );
+    // Hat der Nutzer während des Abrufs etwas geändert, entscheidet er, ob das Ergebnis den Entwurf ersetzt.
+    if (entwurfJetzt.current !== vorher) {
+      setWartend(ergebnis);
+      return;
+    }
+    anwenden(ergebnis);
   };
 
   // Laufende Timer hängen an den alten Schritten. Ihre Mitteilungen dürfen nicht übrig bleiben,
@@ -153,6 +249,7 @@ export default function Eigenes() {
   const verwerfeTimer = (rezeptId: string) => beendeTimerVon(rezeptId, zustand.timer);
 
   const speichern = () => {
+    const frei = zeilen.filter((z) => !z.zutatId);
     const rezept = pruefeEigenesRezept({
       id: vorhanden?.id ?? `${EIGEN_PRAEFIX}${neueId()}`,
       titel,
@@ -166,16 +263,22 @@ export default function Eigenes() {
           zutat_id: z.zutatId as string,
           menge: mengeAus(z),
           einheit: z.einheit,
+          ...(z.text.trim() ? { original: z.text } : {}),
         })),
-      freie_zutaten: zeilen.filter((z) => !z.zutatId).map((z) => z.text),
+      freie_zutaten: frei.map((z) => z.text),
+      freie_ids: frei.map((z) => z.schluessel),
       schritte: schritte.map((s) => ({ text: s.text, timer_sekunden: s.timer_sekunden })),
       // Die Quelle ist die Adresse, von der die Daten wirklich kamen, oder die schon gespeicherte.
       quellenlink: importQuelle ?? vorhanden?.quellenlink,
     });
     const ohneZahl = zeilen.some((z) => z.zutatId && !ohneMenge(z.einheit) && !(leseMenge(z.menge) > 0));
+    const ohneTitel = !titel.trim();
+    const ohneInhalt = !zeilen.some((z) => z.zutatId || z.text.trim()) && !schritte.some((s) => s.text.trim());
     setMengeFehlt(ohneZahl);
-    setUnvollstaendig(!rezept);
-    if (!rezept || ohneZahl) {
+    setTitelFehlt(ohneTitel);
+    setInhaltFehlt(ohneInhalt);
+    setPortionenOffen(portionenPruefen !== null);
+    if (!rezept || ohneZahl || ohneTitel || ohneInhalt || portionenPruefen !== null) {
       return;
     }
     verwerfeTimer(rezept.id);
@@ -205,7 +308,9 @@ export default function Eigenes() {
             titel={laedt ? de.eigenes.laedt : de.eigenes.importieren}
             art="neben"
             deaktiviert={laedt || !link.trim()}
-            onPress={holen}
+            onPress={() => {
+              void holen();
+            }}
           />
           {fehler ? (
             <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
@@ -216,6 +321,30 @@ export default function Eigenes() {
             <Text style={[styles.hinweis, { color: farben.primaer }]} accessibilityLiveRegion="polite">
               {meldung}
             </Text>
+          ) : null}
+          {wartend ? (
+            <View style={styles.block}>
+              <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
+                {de.eigenes.importWartet}
+              </Text>
+              <Knopf titel={de.eigenes.importErsetzen} art="neben" onPress={() => anwenden(wartend)} />
+              <Knopf titel={de.eigenes.importBehalten} art="neben" onPress={() => setWartend(null)} />
+            </View>
+          ) : null}
+          {wahl ? (
+            <View style={styles.block}>
+              <Text style={styles.label} accessibilityLiveRegion="polite">
+                {de.eigenes.mehrere}
+              </Text>
+              {wahl.rezepte.map((rezept, stelle) => (
+                <Knopf
+                  key={`${stelle}-${rezept.titel}`}
+                  titel={rezept.titel}
+                  art="neben"
+                  onPress={() => uebernimm(rezept, wahl.link)}
+                />
+              ))}
+            </View>
           ) : null}
           <Text style={styles.hinweis}>{de.eigenes.importHinweis}</Text>
         </Karte>
@@ -246,6 +375,21 @@ export default function Eigenes() {
             beschriftung={de.eigenes.portionen}
           />
         </View>
+        {portionenPruefen ? (
+          <View style={styles.block}>
+            <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
+              {portionenPruefen}
+            </Text>
+            <Knopf
+              titel={de.eigenes.portionenStimmen}
+              art="neben"
+              onPress={() => {
+                setPortionenPruefen(null);
+                setPortionenOffen(false);
+              }}
+            />
+          </View>
+        ) : null}
         <View style={styles.zeile}>
           <Text style={styles.label}>{de.eigenes.minuten}</Text>
           <TextInput
@@ -275,6 +419,54 @@ export default function Eigenes() {
         {zeilen.map((zeile) => {
           const zutat = zeile.zutatId ? katalog.get(zeile.zutatId) : undefined;
           const treffer = zutat ? [] : sucheZutaten(zeile.text, zutaten);
+          // Auswahl aus dem Katalog. Menge und Einheit nur übernehmen, wenn sie zur Zutat passen.
+          const zuordnen = (kandidat: Zutat) => {
+            const menge = mengeFuerZuordnung(zerlegeZutat(zeile.text), kandidat);
+            aendereZeile(zeile.schluessel, {
+              zutatId: kandidat.id,
+              menge: menge ? formatiereZahl(Math.round(menge.menge * 100) / 100) : '',
+              einheit: menge ? menge.einheit : kandidat.basis_einheit,
+            });
+          };
+          const vorschlaege =
+            treffer.length > 0 ? (
+              <View style={styles.chips}>
+                <Text style={styles.hinweis}>{de.eigenes.zuordnen}</Text>
+                {treffer.map((kandidat) => (
+                  <Chip key={kandidat.id} titel={kandidat.name} onPress={() => zuordnen(kandidat)} />
+                ))}
+              </View>
+            ) : null;
+          if (zeile.zutatId && !zutat) {
+            // Die Zutat fehlt nach einem Katalogupdate. Die Zeile bleibt unverändert gespeichert,
+            // bis der Nutzer sie bewusst neu zuordnet, als freien Text behält oder entfernt (S8-2, I5).
+            return (
+              <Karte key={zeile.schluessel} style={styles.block}>
+                <View style={styles.zeile}>
+                  <Text style={[styles.hinweis, styles.flex, { color: Basis.warnung }]}>
+                    {de.eigenes.zutatFehlt(zeile.text)}
+                  </Text>
+                  <Entfernen
+                    name={zeile.text || de.eigenes.zutaten}
+                    onPress={() => setZeilen((alt) => alt.filter((z) => z.schluessel !== zeile.schluessel))}
+                  />
+                </View>
+                {vorschlaege}
+                <Knopf
+                  titel={de.eigenes.loesen}
+                  art="neben"
+                  onPress={() =>
+                    aendereZeile(zeile.schluessel, {
+                      zutatId: undefined,
+                      schluessel: neueId(),
+                      menge: '',
+                      einheit: 'g',
+                    })
+                  }
+                />
+              </Karte>
+            );
+          }
           return (
             <Karte key={zeile.schluessel} style={styles.block}>
               {zutat ? (
@@ -317,7 +509,9 @@ export default function Eigenes() {
                     onPress={() =>
                       aendereZeile(zeile.schluessel, {
                         zutatId: undefined,
-                        text: zeile.text || `${zeile.menge} ${zeile.einheit} ${zutat.name}`.trim(),
+                        // Eine freie Zeile bekommt eine neue Kennung. Der Originaltext der Quelle bleibt.
+                        schluessel: neueId(),
+                        text: originalNochGueltig(zeile, zutat) ? zeile.text : textAusZuordnung(zeile, zutat),
                       })
                     }
                   />
@@ -339,26 +533,7 @@ export default function Eigenes() {
                       onPress={() => setZeilen((alt) => alt.filter((z) => z.schluessel !== zeile.schluessel))}
                     />
                   </View>
-                  {treffer.length > 0 ? (
-                    <View style={styles.chips}>
-                      <Text style={styles.hinweis}>{de.eigenes.zuordnen}</Text>
-                      {treffer.map((kandidat) => (
-                        <Chip
-                          key={kandidat.id}
-                          titel={kandidat.name}
-                          onPress={() => {
-                            // Menge und Einheit nur übernehmen, wenn sie zur Zutat passen. Sonst trägt der Nutzer sie ein.
-                            const menge = mengeFuerZuordnung(zerlegeZutat(zeile.text), kandidat);
-                            aendereZeile(zeile.schluessel, {
-                              zutatId: kandidat.id,
-                              menge: menge ? formatiereZahl(Math.round(menge.menge * 100) / 100) : '',
-                              einheit: menge ? menge.einheit : kandidat.basis_einheit,
-                            });
-                          }}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
+                  {vorschlaege}
                   {zeile.text.trim() ? <Text style={styles.hinweis}>{de.eigenes.freiHinweis}</Text> : null}
                 </>
               )}
@@ -374,24 +549,29 @@ export default function Eigenes() {
 
       <Abschnitt titel={de.eigenes.schritte}>
         {schritte.map((schritt, index) => (
-          <View key={schritt.schluessel} style={styles.zeile}>
-            <Text style={[styles.nummer, { color: farben.primaer }]}>{index + 1}</Text>
-            <TextInput
-              value={schritt.text}
-              onChangeText={(text) =>
-                setSchritte((alt) => alt.map((s) => (s.schluessel === schritt.schluessel ? { ...s, text } : s)))
-              }
-              placeholder={de.eigenes.schrittPlatzhalter}
-              placeholderTextColor={Basis.textGedaempft}
-              accessibilityLabel={de.kochen.schritt(index + 1, schritte.length)}
-              multiline
-              maxLength={600}
-              style={[styles.eingabe, styles.flex, styles.mehrzeilig]}
-            />
-            <Entfernen
-              name={de.kochen.schritt(index + 1, schritte.length)}
-              onPress={() => setSchritte((alt) => alt.filter((s) => s.schluessel !== schritt.schluessel))}
-            />
+          <View key={schritt.schluessel} style={styles.block}>
+            <View style={styles.zeile}>
+              <Text style={[styles.nummer, { color: farben.primaer }]}>{index + 1}</Text>
+              <TextInput
+                value={schritt.text}
+                onChangeText={(text) =>
+                  setSchritte((alt) => alt.map((s) => (s.schluessel === schritt.schluessel ? { ...s, text } : s)))
+                }
+                placeholder={de.eigenes.schrittPlatzhalter}
+                placeholderTextColor={Basis.textGedaempft}
+                accessibilityLabel={de.kochen.schritt(index + 1, schritte.length)}
+                multiline
+                maxLength={600}
+                style={[styles.eingabe, styles.flex, styles.mehrzeilig]}
+              />
+              <Entfernen
+                name={de.kochen.schritt(index + 1, schritte.length)}
+                onPress={() => setSchritte((alt) => alt.filter((s) => s.schluessel !== schritt.schluessel))}
+              />
+            </View>
+            {festeMengeIn(schritt.text, zutaten) ? (
+              <Text style={[styles.hinweis, { color: Basis.warnung }]}>{de.eigenes.schrittMenge}</Text>
+            ) : null}
           </View>
         ))}
         <Knopf
@@ -406,9 +586,19 @@ export default function Eigenes() {
           {de.eigenes.mengeFehlt}
         </Text>
       ) : null}
-      {unvollstaendig ? (
+      {titelFehlt ? (
         <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
-          {de.eigenes.unvollstaendig}
+          {de.eigenes.titelFehlt}
+        </Text>
+      ) : null}
+      {inhaltFehlt ? (
+        <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
+          {de.eigenes.inhaltFehlt}
+        </Text>
+      ) : null}
+      {portionenOffen ? (
+        <Text style={[styles.hinweis, { color: Basis.warnung }]} accessibilityLiveRegion="polite">
+          {de.eigenes.portionenOffen}
         </Text>
       ) : null}
       <Knopf titel={de.eigenes.speichern} onPress={speichern} />

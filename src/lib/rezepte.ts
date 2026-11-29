@@ -30,6 +30,11 @@ export type Rezept = {
    * Sie werden nicht umgerechnet und nicht mit dem Vorrat abgeglichen.
    */
   freie_zutaten?: string[];
+  /**
+   * Nur bei eigenen Rezepten: je freie Zeile eine stabile Kennung, gleich lang und in derselben
+   * Reihenfolge wie `freie_zutaten`. Sie bleibt beim Ändern des Textes erhalten (E7).
+   */
+  freie_ids?: string[];
 };
 
 /** Mitgelieferte Daten. Sie werden zur Laufzeit nie verändert. */
