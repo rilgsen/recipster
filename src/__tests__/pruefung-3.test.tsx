@@ -76,7 +76,7 @@ describe('Einkauf abschließen am echten Bildschirm (E4, E5)', () => {
     // Salz war „nach Geschmack“ abgehakt (Haken ohne Menge). Danach kam ein Gericht mit Salzmenge dazu.
     await speichere({
       vorrat: { salz: { vorhanden: false } },
-      einkaufAbgehakt: { salz: null },
+      einkaufHaken: { salz: { menge: null, bis: plusTage(HEUTE, 6) } },
       plan: [eintrag('p1', 'zucchini-nudeln-garnelen'), eintrag('p2', 'lachs-brokkoli-zitronenbutter')],
     });
     await renderRouter('./src/app', { initialUrl: '/einkauf' });
@@ -88,7 +88,7 @@ describe('Einkauf abschließen am echten Bildschirm (E4, E5)', () => {
     await bis(async () => expect((await gespeichert()).vorrat.lachsfilet?.vorhanden).toBe(true));
     const danach = await gespeichert();
     expect(danach.vorrat.salz).toEqual({ vorhanden: false });
-    expect(danach.einkaufAbgehakt).toHaveProperty('salz');
+    expect(danach.einkaufHaken).toHaveProperty('salz');
     expect(screen.getByRole('checkbox', { name: /Salz/ })).toBeTruthy();
   });
 
@@ -100,7 +100,7 @@ describe('Einkauf abschließen am echten Bildschirm (E4, E5)', () => {
     await fireEvent.press(await screen.findByRole('checkbox', { name: /Eier/ }));
     await fireEvent.press(await screen.findByText(de.einkauf.abschliessen));
     await bis(async () => expect((await gespeichert()).vorrat.ei?.vorhanden).toBe(true));
-    expect((await gespeichert()).einkaufAbgehakt).toEqual({});
+    expect((await gespeichert()).einkaufHaken).toEqual({});
   });
 });
 
@@ -269,11 +269,9 @@ describe('Altstände und unbekannte Angaben', () => {
       einkaufAbgehakt: { 'frei:p1:1 Becher Schmand': null, feta: 200 },
     });
     expect(geladen.plan[0].freiErledigt).toEqual(['1:Käse']);
-    expect(geladen.einkaufAbgehakt).toEqual({
-      'frei:p1:0:1 Becher Schmand': null,
-      'frei:p1:2:1 Becher Schmand': null,
-      feta: 200,
-    });
+    // Seit Datenstand 3 stehen Haken an freien Zeilen am Planeintrag.
+    expect(geladen.plan[0].freiAbgehakt).toEqual(['0:1 Becher Schmand', '2:1 Becher Schmand']);
+    expect(geladen.einkaufHaken).toEqual({ feta: { menge: 200, bis: expect.any(String) } });
     // Ein Stand im neuen Format bleibt, wie er ist.
     expect(ausGespeichertem(JSON.parse(JSON.stringify(geladen)))).toEqual(geladen);
   });

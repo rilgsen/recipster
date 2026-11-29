@@ -1,4 +1,4 @@
-import { berechneListeMitHaken, freiePosten, planeAbschluss } from '@/lib/einkauf';
+import { einkaufsstand, freiePosten } from '@/lib/einkauf';
 import { plusTage } from '@/lib/datum';
 import { alsKarte, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
 import { reduziere, STARTZUSTAND, type Planeintrag, type Zustand } from '@/lib/zustand';
@@ -36,25 +36,30 @@ function eintrag(id: string, rezeptId: string, tage = 0, portionen = 2): Planein
 }
 
 function liste(z: Zustand, tage: number) {
-  return berechneListeMitHaken(
-    { plan: z.plan, rezeptNach, katalog, vorrat: z.vorrat, von: HEUTE, bis: plusTage(HEUTE, tage - 1) },
-    z.einkaufAbgehakt,
-    z.einkaufHakenBis
-  );
+  return einkaufsstand({
+    plan: z.plan,
+    rezeptNach,
+    katalog,
+    vorrat: z.vorrat,
+    von: HEUTE,
+    bis: plusTage(HEUTE, tage - 1),
+    haken: z.einkaufHaken,
+  }).posten;
 }
 
 /** Wie der Knopf „Einkauf abschließen“ im Bildschirm, im gewählten Zeitraum von 7 oder 14 Tagen. */
 function schliesseAb(z: Zustand, tage = 7): Zustand {
-  const abschluss = planeAbschluss({
-    haken: z.einkaufAbgehakt,
-    posten: liste(z, tage),
-    plan: z.plan,
+  return reduziere(z, {
+    typ: 'einkaufAbschliessen',
+    heute: HEUTE,
+    bis: plusTage(HEUTE, tage - 1),
+    kaufdatum: HEUTE,
     rezeptNach,
     katalog,
   });
-  return reduziere(z, { typ: 'einkaufAbschliessen', heute: HEUTE, ...abschluss });
 }
 
+/** Wie ein Tipp auf den Posten im Bildschirm. */
 function hake(z: Zustand, zutatId: string, tage = 7): Zustand {
   const posten = liste(z, tage).find((p) => p.zutat.id === zutatId);
   if (!posten) {
@@ -64,8 +69,9 @@ function hake(z: Zustand, zutatId: string, tage = 7): Zustand {
     typ: 'einkaufHaken',
     zutatId,
     aktiv: true,
-    menge: posten.menge === null ? null : posten.menge + (posten.schonAbgehakt ?? 0),
-    bis: plusTage(HEUTE, tage - 1),
+    menge: posten.bedarf,
+    einheit: posten.einheit,
+    bis: posten.bis,
   });
 }
 
@@ -86,7 +92,7 @@ describe('Einkauf abschließen (E4, E5)', () => {
     z = hake(z, 'ei');
     z = schliesseAb(z);
     expect(z.vorrat.ei).toEqual({ vorhanden: true, gekauftAm: HEUTE });
-    expect(z.einkaufAbgehakt).toEqual({});
+    expect(z.einkaufHaken).toEqual({});
     expect(liste(z, 7)).toEqual([]);
   });
 
@@ -115,19 +121,20 @@ describe('Einkauf abschließen (E4, E5)', () => {
   });
 
   it('behält einen Haken, dessen Zutat es im Katalog gerade nicht gibt, und bucht ihn nicht', () => {
-    let z = reduziere(STARTZUSTAND, { typ: 'einkaufHaken', zutatId: 'gibt-es-nicht', aktiv: true, menge: 1 });
+    let z = reduziere(STARTZUSTAND, { typ: 'einkaufHaken', zutatId: 'gibt-es-nicht', aktiv: true, menge: 1, bis: HEUTE });
     z = schliesseAb(z);
     expect(z.vorrat).toEqual({});
-    expect(z.einkaufAbgehakt).toEqual({ 'gibt-es-nicht': 1 });
+    expect(z.einkaufHaken).toEqual({ 'gibt-es-nicht': { menge: 1, bis: HEUTE } });
   });
 
   it('hält zwei gleichlautende freie Zeilen getrennt', () => {
-    let z = reduziere(STARTZUSTAND, { typ: 'planHinzu', eintrag: eintrag('p1', 'eigen-1') });
+    // Eigene Rezepte stehen im Zustand. Der Abschluss rechnet mit diesem Stand.
+    let z = reduziere({ ...STARTZUSTAND, eigeneRezepte: [eigen] }, { typ: 'planHinzu', eintrag: eintrag('p1', 'eigen-1') });
     const frei = () => freiePosten({ plan: z.plan, rezeptNach, von: HEUTE, bis: plusTage(HEUTE, 6) });
-    expect(frei().map((f) => f.schluessel)).toEqual(['frei:p1:0:1 Becher Schmand', 'frei:p1:1:1 Becher Schmand']);
+    expect(frei().map((f) => f.zeile)).toEqual(['0:1 Becher Schmand', '1:1 Becher Schmand']);
 
-    z = reduziere(z, { typ: 'einkaufHaken', zutatId: frei()[0].schluessel, aktiv: true, menge: null });
+    z = reduziere(z, { typ: 'einkaufFreiHaken', planId: 'p1', zeile: frei()[0].zeile, aktiv: true });
     z = schliesseAb(z);
-    expect(frei().map((f) => f.schluessel)).toEqual(['frei:p1:1:1 Becher Schmand']);
+    expect(frei().map((f) => f.zeile)).toEqual(['1:1 Becher Schmand']);
   });
 });

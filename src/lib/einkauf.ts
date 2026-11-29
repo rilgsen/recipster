@@ -461,7 +461,7 @@ function vergleich(text: string): string {
 
 /**
  * Die meistgekauften Einträge, ohne die, die schon auf der Liste stehen (Regel E6).
- * Eine Katalogzutat erscheint unter ihrem Namen aus dem Katalog. Ein Texteintrag, der wie eine
+ * Eine Katalogzutat erscheint unter ihrem Namen aus dem Katalog, in der Mehrzahl, wenn es eine gibt. Ein Texteintrag, der wie eine
  * Katalogzutat heißt (Einzahl oder Mehrzahl, etwa „Eier“), wird mit ihr zusammengezählt.
  * Auf der Liste steht etwas, wenn sein Name, in Einzahl oder Mehrzahl, dort schon vorkommt.
  */
@@ -471,6 +471,8 @@ export function haeufigGekauft(
   schonAufListe: Iterable<string>,
   anzahl = HAEUFIG_ANZAHL
 ): string[] {
+  // Auf der Liste stehen Stück-Zutaten in der Mehrzahl („Eier“), so heißen sie auch hier.
+  const anzeige = (zutat: Zutat) => zutat.name_mehrzahl ?? zutat.name;
   const nachName = new Map<string, Zutat>();
   for (const zutat of katalog.values()) {
     nachName.set(vergleich(zutat.name), zutat);
@@ -494,9 +496,11 @@ export function haeufigGekauft(
   for (const [schluessel, eintrag] of Object.entries(zaehler)) {
     let name: string | undefined;
     if (schluessel.startsWith(ZAEHLER_ZUTAT)) {
-      name = katalog.get(schluessel.slice(ZAEHLER_ZUTAT.length))?.name;
+      const zutat = katalog.get(schluessel.slice(ZAEHLER_ZUTAT.length));
+      name = zutat && anzeige(zutat);
     } else if (eintrag.name) {
-      name = nachName.get(vergleich(eintrag.name))?.name ?? eintrag.name.trim();
+      const zutat = nachName.get(vergleich(eintrag.name));
+      name = zutat ? anzeige(zutat) : eintrag.name.trim();
     }
     if (!name || belegt.has(vergleich(name))) {
       continue;
