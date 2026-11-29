@@ -685,10 +685,6 @@ export function pruefePlaneintrag(roh: unknown): Planeintrag | null {
     return null;
   }
   const rezeptId = typeof e.rezeptId === 'string' && e.rezeptId ? e.rezeptId : undefined;
-  // Erst filtern, dann auf leer prüfen. Sonst bliebe aus [1] eine leere Liste stehen.
-  const freiErledigt = Array.isArray(e.freiErledigt)
-    ? e.freiErledigt.filter((t): t is string => typeof t === 'string')
-    : [];
   const notiz = typeof e.notiz === 'string' && e.notiz.trim() ? e.notiz.trim() : undefined;
   if (!rezeptId && !notiz) {
     return null;
