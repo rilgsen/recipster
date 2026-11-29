@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Blatt } from '@/components/blatt';
@@ -72,16 +72,25 @@ export function Eintragsblatt({ eintrag, heute, onSchliessen, onGekocht }: Props
 
   // Ein Bildschirm oder ein zweites Blatt öffnet erst, wenn dieses Blatt ganz zu ist (iOS).
   const danach = useRef<(() => void) | null>(null);
-  const schliessenUnd = (weiter: () => void) => {
-    danach.current = weiter;
+  // Beim nächsten Öffnen beginnt die Auswahl wieder in der Woche des Eintrags.
+  const schliessen = () => {
+    setGeblaettert(null);
     onSchliessen();
   };
+  const schliessenUnd = (weiter: () => void) => {
+    danach.current = weiter;
+    schliessen();
+  };
+  // Öffnet das Blatt neu, bevor das alte Schließen gemeldet wurde, gilt die alte Absicht nicht mehr.
+  useEffect(() => {
+    if (eintragId) danach.current = null;
+  }, [eintragId]);
 
   return (
     <Blatt
       sichtbar={eintrag !== null}
       titel={titel}
-      onSchliessen={onSchliessen}
+      onSchliessen={schliessen}
       onGeschlossen={() => {
         const weiter = danach.current;
         danach.current = null;
@@ -165,7 +174,7 @@ export function Eintragsblatt({ eintrag, heute, onSchliessen, onGekocht }: Props
                     aktiv={tag === eintrag.datum}
                     onPress={() => {
                       aktion({ typ: 'planVerschieben', id: eintrag.id, datum: tag });
-                      onSchliessen();
+                      schliessen();
                     }}
                   />
                 );
@@ -181,7 +190,7 @@ export function Eintragsblatt({ eintrag, heute, onSchliessen, onGekocht }: Props
             art="warnung"
             onPress={() => {
               aktion({ typ: 'planEntfernen', id: eintrag.id });
-              onSchliessen();
+              schliessen();
             }}
           />
         </>

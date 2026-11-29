@@ -30,4 +30,4 @@ Die 22 Meldungen bleiben bis zum nächsten Update des Expo SDK offen, längstens
 
 - Termin: beim nächsten Update des Expo SDK, spätestens am 31.01.2027.
 - Zuständig: der Agent, der das SDK-Update baut, oder spätestens der erste Agent, der nach dem 31.01.2027 einen Pull Request öffnet. Er prüft `npm audit`, schreibt das Ergebnis hier hinein und legt es Rasmus zur Freigabe vor.
-- Durchsetzung: Ab dem 01.02.2027 läuft in der Pipeline zusätzlich `npm audit --audit-level=moderate`. Bestehen die Meldungen dann noch, scheitert jeder Pull Request, bis die Ausnahme bewusst neu bewertet und hier mit neuem Datum eingetragen ist. Eine stillschweigend verlängerte Ausnahme gibt es damit nicht.
+- Durchsetzung: Ab dem 01.02.2027 läuft in der Pipeline zusätzlich `npm audit --audit-level=moderate`. Bestehen die Meldungen dann noch, scheitert jeder Pull Request, bis die Ausnahme bewusst neu bewertet und hier mit neuem Datum eingetragen ist. Eine stillschweigend verlängerte Ausnahme gibt es damit nicht. Wer das Datum verlängert, ändert es in derselben Änderung hier und im Schritt „Ende der befristeten Ausnahme“ in `.github/workflows/pruefung.yml`.

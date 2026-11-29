@@ -145,6 +145,32 @@ describe('Ein zweites Modal öffnet erst, wenn das erste zu ist (Gemini B1)', ()
     expect(await screen.findByText(de.rezept.zubereitung)).toBeTruthy();
   });
 
+  it('vergisst „Rezept ansehen“, wenn das Blatt vor der Schließmeldung neu geöffnet und dann nur geschlossen wird', async () => {
+    await speichere({ plan: [eintrag('p1', LACHS, 0, 4)] });
+    await renderRouter('./src/app', { initialUrl: '/' });
+    await fireEvent.press(await screen.findByText(LACHS_TITEL));
+    await fireEvent.press(screen.getByText(de.woche.oeffnen));
+    // Noch bevor iOS das Schließen meldet, öffnet derselbe Eintrag wieder und wird nur geschlossen.
+    await fireEvent.press(screen.getByText(LACHS_TITEL));
+    await fireEvent.press(screen.getByText(de.allgemein.schliessen));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(BLATT_ZU_MS + 100);
+    });
+    expect(screen.queryByText(de.rezept.zubereitung)).toBeNull();
+  });
+
+  it('vergisst „Aus Rezepten wählen“, wenn das Planblatt vor der Schließmeldung neu geöffnet und dann nur geschlossen wird', async () => {
+    await renderRouter('./src/app', { initialUrl: '/' });
+    await fireEvent.press(await screen.findByText(de.heute.planen));
+    await fireEvent.press(screen.getByText(de.woche.ausRezepten));
+    await fireEvent.press(screen.getByText(de.heute.planen));
+    await fireEvent.press(screen.getByText(de.allgemein.schliessen));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(BLATT_ZU_MS + 100);
+    });
+    expect(screen.queryByPlaceholderText(de.rezepte.suche)).toBeNull();
+  });
+
   it('verlässt den Kochmodus nach „Fertig gekocht“ erst, wenn das Blatt zu ist', async () => {
     await renderRouter('./src/app', { initialUrl: `/rezept/${LACHS}` });
     await fireEvent.press(await screen.findByText(de.kochen.start));
@@ -162,7 +188,7 @@ describe('Ein zweites Modal öffnet erst, wenn das erste zu ist (Gemini B1)', ()
   });
 });
 
-describe('Die Speicherwarnung ist auch in Blättern und Modals erreichbar (S8-2)', () => {
+describe('Die Speicherwarnung ist auch in Blättern und Modals erreichbar (S8-4)', () => {
   const scheitern = () =>
     (AsyncStorage.setItem as jest.Mock).mockImplementation(async () => {
       throw new Error('voll');
@@ -238,6 +264,23 @@ describe('Verschieben ab Woche 3 (Gemini W5, S3-1)', () => {
     expect(screen.getByLabelText(de.woche.verschiebenFrueher).props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it('beginnt nach Schließen und erneutem Öffnen wieder in der Woche des Eintrags', async () => {
+    await speichere({ plan: [eintrag('p1', LACHS, 20)] });
+    await renderRouter('./src/app', { initialUrl: '/woche' });
+    await fireEvent.press(await screen.findByLabelText(de.woche.spaeter));
+    await fireEvent.press(screen.getByLabelText(de.woche.spaeter));
+    await fireEvent.press(await screen.findByText(LACHS_TITEL));
+    const eigenerTag = `${wochentagKurz(plusTage(HEUTE, 20))} ${kurzesDatum(plusTage(HEUTE, 20))}`;
+    await fireEvent.press(screen.getByLabelText(de.woche.verschiebenFrueher));
+    await fireEvent.press(screen.getByLabelText(de.woche.verschiebenFrueher));
+    expect(screen.queryByText(eigenerTag)).toBeNull();
+
+    await fireEvent.press(screen.getByText(de.allgemein.schliessen));
+    await bis(() => expect(screen.queryByLabelText(de.woche.verschiebenFrueher)).toBeNull());
+    await fireEvent.press(await screen.findByText(LACHS_TITEL));
+    expect(screen.getByRole('button', { name: eigenerTag }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+
   it('zeigt beim Verschieben, an welchen Tagen dasselbe Rezept schon steht (W2 gilt nur für Vorschläge)', async () => {
     await speichere({ plan: [eintrag('p1', LACHS, 0), eintrag('p2', LACHS, 2)] });
     await renderRouter('./src/app', { initialUrl: '/' });
@@ -289,6 +332,9 @@ describe('Rezeptliste und Rezeptseite', () => {
     const marken = screen.getAllByText(de.rezept.bildMarke);
     expect(marken.length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText(de.rezept.bildHinweis)).toHaveLength(marken.length);
+    // Die Karte ist für VoiceOver ein Element, ihr Label muss den Hinweis selbst tragen.
+    const karte = screen.getByRole('button', { name: new RegExp(`^${LACHS_TITEL},`) });
+    expect(karte.props.accessibilityLabel).toContain(de.rezept.bildHinweis);
   });
 
   it('zeigt aus dem Plan die Portionen des Eintrags, den M5-Hinweis und unveränderte Zeiten bis in den Kochmodus', async () => {

@@ -13,7 +13,7 @@ type Props = {
 
 /**
  * Die Warnung für die Stelle, an der sie steht: über der App, in jedem Modal und in jedem Blatt.
- * Ein Modal deckt die Warnung über der App ab, deshalb braucht jedes seine eigene (S8-2).
+ * Ein Modal deckt die Warnung über der App ab, deshalb braucht jedes seine eigene (S8-4).
  */
 export function SpeicherfehlerHier({ eingebettet }: { eingebettet?: boolean }) {
   const { ungesichert, erneutSpeichern } = useSpeicherstand();

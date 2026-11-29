@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Blatt } from '@/components/blatt';
@@ -77,6 +77,10 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
 
   // „Aus Rezepten wählen“ öffnet ein Modal. Das geht auf iOS erst, wenn dieses Blatt ganz zu ist.
   const danach = useRef<(() => void) | null>(null);
+  // Öffnet das Blatt neu, bevor das alte Schließen gemeldet wurde, gilt die alte Absicht nicht mehr.
+  useEffect(() => {
+    if (datum) danach.current = null;
+  }, [datum]);
 
   const liste = ergebnis?.rezepte ?? [];
   const aktuell = liste.length ? liste[stelle % liste.length] : null;

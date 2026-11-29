@@ -63,9 +63,10 @@ it('zeigt Mahlzeiten, Ernährungsformen und Schwerpunkte in der Rezeptliste aus 
   expect(screen.queryByText('vegan')).toBeNull();
 });
 
-it('zeigt die Mahlzeit auf Heute, im Planblatt und auf der Rezeptseite aus der Sprachdatei', async () => {
+it('zeigt die Mahlzeit in der Planzeile auf Heute und im Planblatt aus der Sprachdatei', async () => {
   await renderRouter('./src/app', { initialUrl: '/' });
-  expect(await screen.findByText(/«Abendessen»/)).toBeTruthy();
+  // Planzeile auf Heute: die Mahlzeit steht vorn in der Angabenzeile.
+  expect(await screen.findByText(/^«Abendessen» · /)).toBeTruthy();
   await fireEvent.press(screen.getByText(de.heute.planen));
   expect(screen.getByText('«Snack»')).toBeTruthy();
 });
@@ -83,7 +84,7 @@ it('zeigt Ernährungsformen in den Einstellungen und das Plus im Zähler aus der
   expect(screen.queryByText('+')).toBeNull();
 });
 
-it('zeigt die Pfeile der Woche und das Entfernen-Zeichen im Einkauf aus der Sprachdatei', async () => {
+it('zeigt die Pfeile und das Plus der Woche aus der Sprachdatei', async () => {
   await renderRouter('./src/app', { initialUrl: '/woche' });
   expect(await screen.findByText('[zurück]')).toBeTruthy();
   expect(screen.getByText('[weiter]')).toBeTruthy();

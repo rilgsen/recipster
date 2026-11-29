@@ -21,7 +21,7 @@ richteMitteilungenEin();
 
 /**
  * Ein Modal (Einstellungen, Editor, Vorrat, Auswahl) liegt über der Warnung, die der Anbieter
- * über der App zeigt. Deshalb steht sie in jedem Modal noch einmal oben im Inhalt (S8-2).
+ * über der App zeigt. Deshalb steht sie in jedem Modal noch einmal oben im Inhalt (S8-4).
  */
 function MitSpeicherwarnung({ options, children }: { options: { presentation?: string }; children: ReactElement }) {
   if (options.presentation !== 'modal') {

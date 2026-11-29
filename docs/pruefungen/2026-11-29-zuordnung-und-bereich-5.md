@@ -154,3 +154,24 @@ Jeder Befund wurde vor dem Fix mit einem Test nachgestellt, der ohne den Fix sch
 | E2- und E6-Tests (Codex) | Abgegeben | An Bereich 2, weil dort Listenrundung und Kaufzähler umgebaut werden. |
 
 **Nicht in diesem Bereich geprüft:** das Verhalten nativer iOS-Modals, Dynamic Type und VoiceOver am Gerät. Die Kopfzeile der Spec („Fassung 3“) bleibt unverändert, damit die fünf Pull Requests nicht an derselben Zeile kollidieren. Sie wird beim Zusammenführen auf Fassung 4 gesetzt.
+
+## 4 Unabhängige Durchsicht des Diffs
+
+Ein frischer Prüfer (eigener Claude-Agent ohne Vorwissen, also nicht ein anderer Anbieter) hat den Diff dieses Bereichs kritisch gelesen. Eingearbeitet, jeweils mit einem Test, der ohne den Fix scheitert:
+
+| Fund des Prüfers | Umsetzung |
+| --- | --- |
+| Die Verschiebe-Auswahl behielt nach Schließen und erneutem Öffnen die geblätterte Woche | Jedes Schließen des Eintragsblatts setzt sie zurück. |
+| Öffnet ein Blatt neu, bevor iOS das alte Schließen meldet, lief beim nächsten Schließen die alte Folgeaktion (Rezept öffnen, „Aus Rezepten wählen“) | Eintragsblatt und Planblatt vergessen die alte Absicht beim Öffnen. |
+| Die Rezeptkarte ist für VoiceOver ein Element, der KI-Hinweis des Bildes darin wurde nicht vorgelesen | Das Label der Karte enthält den Hinweis. Der Test prüft das Label der Karte. |
+| Spec: Startpunkt beim Verschieben vergangener Einträge, kleinste Anzeige nur bei g und ml, Audit-Stufe ab 01.02.2027 in S1-3, Reihenfolge S8-2 bis S8-4, „Einplanen“ auf der Rezeptseite bietet 14 Tage | In der Spec ergänzt. Verweise im Code von S8-2 auf S8-4 korrigiert. |
+| ADR 0003: Datum steht an zwei Stellen | Die ADR sagt, dass beide zusammen geändert werden. |
+| Testnamen versprachen mehr, als sie prüften | Umbenannt, die Planzeile wird ausdrücklich geprüft. |
+
+Nicht übernommen, mit Grund:
+
+- „0 Min.“ bei fehlender Zeit: `de.rezept.minuten(0)` liefert einen leeren Text, die Listen filtern ihn heraus.
+- Einheiten g, ml, EL und TL stehen weiter wie in den Daten. Es sind deutsche Abkürzungen, eine Übersetzung kommt erst mit einer zweiten Sprache. Trennzeichen wie „ · “ gelten ebenso nicht als Text.
+- Die 700 ms Reserve für das iOS-Schließen und die festen Farben des KI-Zeichens (weiß auf halbdurchsichtigem Schwarz, damit es auf jedem Bild lesbar ist) sind bewusst so.
+
+Funde in fremden Dateien gingen an die zuständigen Bereiche: an Bereich 4 die Einheit bei `formatiereZahl` und feste Maße im Editor, an Bereich 2 das Plus bei „Häufig gekauft“ und das feste Maß des Entfernen-Knopfs im Einkauf.
