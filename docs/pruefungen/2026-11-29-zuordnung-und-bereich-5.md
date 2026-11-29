@@ -125,4 +125,32 @@ Diese Befunde nennen beide Berichte oder ein Bericht mehrfach. Sie werden je ein
 
 ## 3 Bereich 5: Bewertung je Befund
 
-Wird mit dem Pull Request des Bereichs 5 ausgefüllt.
+Jeder Befund wurde vor dem Fix mit einem Test nachgestellt, der ohne den Fix scheitert. Bei den Bildschirmtests ist das geprüft, indem jeder Fix einzeln zurückgedreht und der Test erneut ausgeführt wurde. Tests: `src/__tests__/bereich-5-regeln.test.ts`, `bereich-5-bildschirme.test.tsx`, `bereich-5-texte.test.tsx`.
+
+| Befund | Bewertung | Umsetzung |
+| --- | --- | --- |
+| M1: g und ml unter 10 als Bruch (Codex, Gemini H1) | Berechtigt | `formatiereZahl` zeigt g und ml immer dezimal. Spec M1 sagt es ausdrücklich, auch die kleinste Anzeige 0,1. |
+| M1/M3: Reihenfolge bei Löffeln, mehrere Stückzeilen derselben Zutat (Codex) | Spec unklar, Code war schon so | Festgelegt: je Zeile runden, wie das Rezept sie zeigt, dann umrechnen, dann summieren. Begründung in M3. Mit Bereich 2 abgestimmt, einkauf.ts bleibt unverändert. |
+| Löffeltest prüft keinen Einkaufswert (Codex) | Berechtigt | Neuer Test rechnet bis zur Einkaufsliste: zwei Zeilen ¼ TL Salz ergeben 3 g, nicht 4 g. |
+| M5 ohne Test (Codex) | Berechtigt | Test vom Planeintrag (4 Portionen) über die Rezeptseite in den Kochmodus: Hinweis sichtbar, Timer bleibt 4:00. Die Sichtbarkeit des Hinweises im Kochmodus selbst gehört Bereich 3. |
+| W2 gegen W4, Grenzen +6/+7 (Codex, Gemini W6) | Spec unklar | W2 gilt nur für Vorschläge, beide Grenzen eingeschlossen, auch gekochte Einträge und andere Mahlzeiten. Tests für −15, −14, 0, +6, +7. |
+| W2: Verschieben auf einen Tag mit demselben Rezept (Codex) | Berechtigt | Erlaubt, aber der Tag zeigt „schon geplant“, mit eigenem Text für VoiceOver und Hinweis. |
+| W3: Vorrat gegen unbekannte Kochzeit, Titelentscheid, Maß (Codex, Gemini W6) | Spec unklar, Code war schon so | Vorrat zuerst (absolute Zahl), unbekannte Zeit nur bei gleichem Vorrat hinten, dann Titel. Tests für alle drei. |
+| W4: falscher Grund im leeren Zustand, „letzte 14 Tage“ (Codex, Gemini) | Berechtigt | `vorschlaege` gibt den ausschlaggebenden Grund zurück (keine Rezepte zur Mahlzeit, Ernährung, „Mag ich nicht“), je ein Text. Der Text zur gelockerten Sperre nennt jetzt 14 Tage davor und 6 danach. Eigene Suche: Der Hinweis riet zur Notiz, die war aber vom leeren Vorschlag aus nicht erreichbar. Jetzt gibt es dort den Knopf. |
+| W5: technische Kennung in den Einstellungen (Codex) | Berechtigt | „Rezept nicht mehr verfügbar“, Zurücknehmen geht weiter. |
+| „nicht mehr vorhanden“ statt „nicht mehr verfügbar“ (Gemini) | Berechtigt | Text an die Spec angeglichen. |
+| Paralleler Modalwechsel (Gemini B1) | Berechtigt als Risiko | `Blatt` meldet über `onGeschlossen`, wenn es ganz zu ist (iOS `onDismiss`, sonst sofort, auf iOS spätestens nach 700 ms). Eintragsblatt (Rezept, Kochen, Fertig gekocht), Planblatt (Aus Rezepten wählen) und Gekochtblatt (Kochmodus verlassen) öffnen erst dann weiter. Verspätete Meldungen eines früheren Schließens zählen nicht. Am echten iPhone nicht geprüft. |
+| Speicherwarnung in Modals nicht erreichbar (Codex) | Berechtigt | Warnung samt Knopf steht in jedem Blatt und über `screenLayout` in jedem Stack-Modal. Neues Kriterium S8-4. |
+| Verschieben ab Woche 3 (Gemini W5) | Berechtigt | Auswahl beginnt in der Woche des Eintrags und lässt sich wochenweise blättern, von heute (oder dem eigenen früheren Tag) bis zum letzten Tag der Seite Woche. |
+| KI-Hinweis an den Listenkacheln (Gemini W4) | Berechtigt | Zeichen „KI-Bild“ auf jedem Listenbild, VoiceOver liest den vollen Hinweis. S2-5 entsprechend genauer. Platzhalter tragen kein Zeichen. |
+| Feste Breiten bei großer Schrift (Gemini H2) | Teilweise | Mindestmaße statt fester Maße bei Mengenspalte, Schrittnummern (Rezeptseite und Editor), Zählerknöpfen, Hakenkasten. Die Speicherwarnung bricht bei großer Schrift um. `minWidth: 96` in der Kochauswahl ist schon ein Mindestmaß und bleibt. Dynamic Type lässt sich in Tests nicht nachstellen, das prüft Rasmus am Gerät. |
+| Sichtbare Texte außerhalb von de.ts (Codex) | Berechtigt | Mahlzeiten, Ernährungsformen und Schwerpunkte über `de.begriffe`, Zeichen (+, −, ✕, ✓, ‹, ›) über `de.zeichen`. Eigene Suche fand zusätzlich die Pfeile und das Plus der Woche und das Häkchen. Ein Test ersetzt die Texte in de.ts und prüft fünf Bildschirme. Pfeil-Knöpfe haben jetzt einen Namen für VoiceOver statt nur eines Hinweises. |
+| Hinweisstil der Rezeptseite ohne Farbe (Gemini H3) | Berechtigt | Gedämpfte Farbe und Zeilenhöhe, Test prüft die Farbe. |
+| Zusatzumfang: sichtbare Tags, erledigter Planeintrag bei ungeplantem Kochen, Filter in „Aus Rezepten wählen“ (Codex) | In die Spec aufgenommen | Alle drei sind gewollt und begründet (Abschnitt 3, „Von Hand planen und Verschieben“ und „Einordnung“). Zurückbauen wäre ein Rückschritt. Rasmus kann widersprechen. |
+| Figuren, Farbwelten, S1-2 zirkulär, Abteilungsreihenfolge (Gemini B4) | Berechtigt | Anhang A (18 Kochwelten mit Farbwerten, Grundfarben, Schriften) und Anhang B (Abteilungen). Ein Test hält Spec und Code gleich. |
+| S8-1-Kriterien, fehlende Abnahmekriterien Nährwerte und Pflichthinweise (Gemini W6) | Berechtigt | S8-1 nennt xxxLarge, Mindestmaße und die WCAG-Grenze für große Schrift. Neues Kriterium S8-3 mit Test. |
+| ADR 0003 ohne Termin und Zuständigkeit (Codex) | Berechtigt | Termin, Zuständigkeit und ein Pipeline-Schritt, der ab 01.02.2027 schon bei „moderate“ scheitert. |
+| `npm run check` bricht am ESLint-Cache ab (Codex) | Berechtigt | `npm run lint` schreibt keinen Cache mehr (`expo lint --no-cache`). |
+| E2- und E6-Tests (Codex) | Abgegeben | An Bereich 2, weil dort Listenrundung und Kaufzähler umgebaut werden. |
+
+**Nicht in diesem Bereich geprüft:** das Verhalten nativer iOS-Modals, Dynamic Type und VoiceOver am Gerät. Die Kopfzeile der Spec („Fassung 3“) bleibt unverändert, damit die fünf Pull Requests nicht an derselben Zeile kollidieren. Sie wird beim Zusammenführen auf Fassung 4 gesetzt.
