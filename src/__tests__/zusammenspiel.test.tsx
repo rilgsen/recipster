@@ -4,6 +4,7 @@ import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-librar
 
 import { de } from '@/i18n/de';
 import { alsTag } from '@/lib/datum';
+import { leseMenge, mengeFuersFeld } from '@/lib/import';
 import { formatiereZahl } from '@/lib/mengen';
 import type { Rezept } from '@/lib/rezepte';
 import { ausGespeichertem, pruefeGrundform, reduziere, STARTZUSTAND, zumSpeichern, type Zustand } from '@/lib/zustand';
@@ -334,5 +335,130 @@ describe('Weiterleitung bis ins gespeicherte Rezept (I4, Codex Teil B Hinweis)',
     const gespeichertesRezept = (await gespeichert()).eigeneRezepte[0];
     expect(gespeichertesRezept.quellenlink).toBe('https://beispiel.de/endfassung');
     expect(gespeichertesRezept.quelle).toBe('import');
+  });
+});
+
+describe('Laden ist auch bei fremden oder beschädigten eigenen Rezepten nach einem Durchlauf fertig (§2, S8-2)', () => {
+  const basis = eigenes('eigen-i', { zutaten: [{ zutat_id: 'ei', menge: 2, einheit: 'Stück' }] });
+  const einmalStabil = (rezept: Record<string, unknown>) => {
+    const einmal = JSON.parse(
+      JSON.stringify(zumSpeichern(ausGespeichertem({ ...STARTZUSTAND, eigeneRezepte: [rezept] })))
+    );
+    const zweimal = JSON.parse(JSON.stringify(zumSpeichern(ausGespeichertem(einmal))));
+    expect(zweimal).toEqual(einmal);
+  };
+
+  it.each([
+    ['Titel mit Leerzeichen an der Kürzungsgrenze', { titel: `${'a'.repeat(119)} b` }],
+    [
+      'Originalzeile mit Leerzeichen an der Kürzungsgrenze',
+      { zutaten: [{ ...basis.zutaten[0], original: `${'a'.repeat(159)} b` }] },
+    ],
+    ['Timer unter einer halben Sekunde', { schritte: [{ text: 'Kochen.', timer_sekunden: 0.4 }] }],
+    ['Timer und Minuten unendlich', { minuten: Infinity, schritte: [{ text: 'Kochen.', timer_sekunden: Infinity }] }],
+  ])('%s', (_name, teile) => {
+    einmalStabil({ ...basis, ...teile });
+  });
+
+  it('bleibt in 300 zufällig beschädigten Rezepten nach einem Durchlauf stabil', () => {
+    let saat = 7;
+    const zufall = () => {
+      saat = (saat * 1103515245 + 12345) % 2 ** 31;
+      return saat / 2 ** 31;
+    };
+    const werte: unknown[] = [
+      undefined,
+      null,
+      0,
+      -1,
+      0.4,
+      1.5,
+      49,
+      Infinity,
+      '',
+      ' x ',
+      `${'a'.repeat(200)} `,
+      [],
+      {},
+      true,
+    ];
+    const eines = () => werte[Math.floor(zufall() * werte.length)];
+    for (let lauf = 0; lauf < 300; lauf += 1) {
+      einmalStabil({
+        ...basis,
+        titel: zufall() < 0.5 ? eines() : `${'t'.repeat(Math.floor(zufall() * 130))} t`,
+        portionen: eines(),
+        minuten: eines(),
+        ernaehrung: zufall() < 0.5 ? eines() : ['vegan', eines()],
+        zutaten: [{ zutat_id: 'ei', menge: eines(), einheit: zufall() < 0.5 ? 'Stück' : eines(), original: eines() }],
+        freie_zutaten: [eines(), 'Kresse', eines()],
+        freie_ids: zufall() < 0.5 ? eines() : ['a', 'a', eines()],
+        schritte: [{ text: zufall() < 0.7 ? 'Kochen.' : eines(), timer_sekunden: eines() }],
+        quellenlink: zufall() < 0.5 ? eines() : 'https://beispiel.de/x',
+      });
+    }
+  });
+});
+
+describe('Mengenfeld im Editor liest sich beim Speichern wieder (I5, S7-3, M1)', () => {
+  it.each([
+    [0.125, 'TL' as const, '1/8'],
+    [1.125, 'g' as const, '1 1/8'],
+    [1 / 3, 'EL' as const, '1/3'],
+    [2.5, 'g' as const, '2,5'],
+    [1.5, 'EL' as const, '1 ½'],
+    [0.3, 'ml' as const, '0,3'],
+    [0.123456, 'g' as const, '0,12'],
+  ])('%p %s wird zu „%s“', (menge, einheit, text) => {
+    expect(mengeFuersFeld(menge, einheit)).toBe(text);
+    expect(Number.isFinite(leseMenge(mengeFuersFeld(menge, einheit)))).toBe(true);
+  });
+
+  it('speichert ein Rezept mit Achtel-Menge unverändert, ohne „Menge fehlt“', async () => {
+    await AsyncStorage.setItem(
+      SCHLUESSEL,
+      JSON.stringify({
+        ...STARTZUSTAND,
+        gesehen: { start: true },
+        eigeneRezepte: [eigenes('eigen-8', { zutaten: [{ zutat_id: 'salz', menge: 0.125, einheit: 'TL' }] })],
+      })
+    );
+    await renderRouter('./src/app', { initialUrl: '/eigenes?id=eigen-8' });
+    expect(await screen.findByDisplayValue('1/8', {}, { timeout: 10_000 })).toBeTruthy();
+    await fireEvent.changeText(screen.getByDisplayValue('Eigenes eigen-8'), 'Achtel');
+    await fireEvent.press(screen.getByText(de.eigenes.speichern));
+    await bis(async () => expect((await gespeichert()).eigeneRezepte[0].titel).toBe('Achtel'));
+    expect((await gespeichert()).eigeneRezepte[0].zutaten[0].menge).toBe(0.125);
+  });
+});
+
+describe('Heute und Kochmodus sagen dasselbe über fehlende Mitteilungen (K3, K5)', () => {
+  it('zeigt auf Heute „ohne Mitteilung“, wenn Mitteilungen auf dem Gerät nicht verfügbar sind', async () => {
+    const mitteilungen = jest.requireMock('@/lib/mitteilungen') as { leseErlaubnis: jest.Mock };
+    mitteilungen.leseErlaubnis.mockResolvedValue('nichtVerfuegbar');
+    await AsyncStorage.setItem(
+      SCHLUESSEL,
+      JSON.stringify({
+        ...STARTZUSTAND,
+        gesehen: { start: true, stumm: true },
+        eigeneRezepte: [eigenes('eigen-t', {})],
+        timer: [
+          {
+            id: 't1',
+            rezeptId: 'eigen-t',
+            schritt: 0,
+            endeMs: Date.now() + 600_000,
+            dauer: 600,
+            mitteilung: 'geplant',
+          },
+        ],
+      })
+    );
+    try {
+      await renderRouter('./src/app', { initialUrl: '/' });
+      expect(await screen.findByText(de.kochen.timerOhneMitteilung, {}, { timeout: 10_000 })).toBeTruthy();
+    } finally {
+      mitteilungen.leseErlaubnis.mockResolvedValue('ja');
+    }
   });
 });

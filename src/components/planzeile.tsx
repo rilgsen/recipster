@@ -29,7 +29,7 @@ export function Planzeile({ eintrag, onPress }: { eintrag: Planeintrag; onPress:
       <View style={[styles.balken, { backgroundColor: eintrag.notiz ? Basis.linie : farben.akzent }]} />
       <View style={styles.text}>
         <Text style={[styles.titel, eintrag.gekocht && styles.erledigt]}>{titel}</Text>
-        <Text style={styles.angaben}>{angaben.join(' · ')}</Text>
+        <Text style={styles.angaben}>{angaben.join(de.zeichen.trenner)}</Text>
       </View>
     </Pressable>
   );

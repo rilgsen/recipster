@@ -74,7 +74,7 @@ export default function RezeptSeite() {
           mahlzeitName(rezept.mahlzeit),
           ...rezept.schwerpunkt.map(schwerpunktName),
           ...(rezept.quelle ? [de.eigenes.eigenesZeichen] : []),
-        ].join(' · ')}
+        ].join(de.zeichen.trenner)}
       </Text>
       <View style={styles.chips}>
         {/* Ernährungsformen und Tags sind zur Information sichtbar. Filtern tun nur Ernährung und Suche (Spec §3). */}

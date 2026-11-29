@@ -35,6 +35,8 @@ export const de = {
     haken: '✓',
     zurueck: '‹',
     weiter: '›',
+    /** Trennt Angaben in einer Zeile, etwa „30 Min. · 4 Portionen“. */
+    trenner: ' · ',
   },
   /** Anzeigenamen der festen Werte aus den Rezeptdaten. Gespeichert wird weiter der Wert links. */
   begriffe: {

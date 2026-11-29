@@ -13,6 +13,8 @@ import {
   festeMengeIn,
   leseMenge,
   mengeFuerZuordnung,
+  MAX_MENGENTEXT,
+  mengeFuersFeld,
   schlageVor,
   sucheZutaten,
   zerlegeZutat,
@@ -20,7 +22,7 @@ import {
   type Rohrezept,
 } from '@/lib/import';
 import { ohneMenge, type Rezepteinheit, type Zutat } from '@/lib/katalog';
-import { formatiereZahl, MAX_REZEPTPORTIONEN, MIN_PERSONEN } from '@/lib/mengen';
+import { MAX_REZEPTPORTIONEN, MIN_PERSONEN } from '@/lib/mengen';
 import { ERNAEHRUNGSFORMEN, MAHLZEITEN, type Mahlzeit, type Rezept } from '@/lib/rezepte';
 import { EIGEN_PRAEFIX, neueId, pruefeEigenesRezept } from '@/lib/zustand';
 import { useDaten, useStore } from '@/store/store';
@@ -58,7 +60,7 @@ function zeileAusText(text: string, zutaten: readonly Zutat[]): Zeile {
       schluessel: neueId(),
       text: vorschlag.text,
       zutatId: vorschlag.zutat.id,
-      menge: formatiereZahl(Math.round(vorschlag.menge * 100) / 100, vorschlag.einheit),
+      menge: mengeFuersFeld(vorschlag.menge, vorschlag.einheit),
       einheit: vorschlag.einheit,
     };
   }
@@ -72,7 +74,7 @@ function zeilenAus(rezept: Rezept): Zeile[] {
       text: z.original ?? '',
       zutatId: z.zutat_id,
       // „nach Geschmack“ hat keine Menge. Eine 0 würde sonst im Feld und im freien Text stehen.
-      menge: z.einheit === 'nach Geschmack' ? '' : formatiereZahl(z.menge, z.einheit),
+      menge: z.einheit === 'nach Geschmack' ? '' : mengeFuersFeld(z.menge, z.einheit),
       einheit: z.einheit,
     })),
     ...(rezept.freie_zutaten ?? []).map((text, stelle) => ({
@@ -442,7 +444,7 @@ export default function Eigenes() {
             const menge = mengeFuerZuordnung(zerlegeZutat(zeile.text), kandidat);
             aendereZeile(zeile.schluessel, {
               zutatId: kandidat.id,
-              menge: menge ? formatiereZahl(Math.round(menge.menge * 100) / 100, menge.einheit) : '',
+              menge: menge ? mengeFuersFeld(menge.menge, menge.einheit) : '',
               einheit: menge ? menge.einheit : kandidat.basis_einheit,
             });
           };
@@ -507,7 +509,7 @@ export default function Eigenes() {
                         placeholderTextColor={Basis.textGedaempft}
                         accessibilityLabel={`${de.eigenes.menge} ${zutat.name}`}
                         keyboardType="numbers-and-punctuation"
-                        maxLength={7}
+                        maxLength={MAX_MENGENTEXT}
                         style={[styles.eingabe, styles.kurz]}
                       />
                     )}

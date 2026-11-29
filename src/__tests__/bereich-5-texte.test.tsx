@@ -22,7 +22,7 @@ jest.mock('@/i18n/de', () => {
         ernaehrung: markiere(echt.begriffe.ernaehrung),
         schwerpunkt: markiere(echt.begriffe.schwerpunkt),
       },
-      zeichen: { plus: '[plus]', minus: '[minus]', entfernen: '[weg]', haken: '[ok]', zurueck: '[zurück]', weiter: '[weiter]' },
+      zeichen: { plus: '[plus]', minus: '[minus]', entfernen: '[weg]', haken: '[ok]', zurueck: '[zurück]', weiter: '[weiter]', trenner: '[·]' },
     },
   };
 });
@@ -66,7 +66,7 @@ it('zeigt Mahlzeiten, Ernährungsformen und Schwerpunkte in der Rezeptliste aus 
 it('zeigt die Mahlzeit in der Planzeile auf Heute und im Planblatt aus der Sprachdatei', async () => {
   await renderRouter('./src/app', { initialUrl: '/' });
   // Planzeile auf Heute: die Mahlzeit steht vorn in der Angabenzeile.
-  expect(await screen.findByText(/^«Abendessen» · /)).toBeTruthy();
+  expect(await screen.findByText(/^«Abendessen»\[·\]/)).toBeTruthy();
   await fireEvent.press(screen.getByText(de.heute.planen));
   expect(screen.getByText('«Snack»')).toBeTruthy();
 });

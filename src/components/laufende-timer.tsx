@@ -75,12 +75,12 @@ export function LaufendeTimer() {
             <Text style={styles.text}>{rezept?.titel ?? de.rezept.nichtGefunden}</Text>
             <Text style={styles.hinweis}>
               {de.kochen.laufendHeute(liste.length)}
-              {' · '}
+              {de.zeichen.trenner}
               {naechster && offen.length === liste.length
                 ? de.kochen.naechsterIn(formatiereRest(anzeigeRest(naechster, jetzt)))
                 : de.kochen.abgelaufenHeute}
             </Text>
-            {liste.some((t) => t.mitteilung === 'keine') || erlaubnis === 'nein' ? (
+            {liste.some((t) => t.mitteilung === 'keine') || erlaubnis === 'nein' || erlaubnis === 'nichtVerfuegbar' ? (
               <Text style={styles.hinweis}>{de.kochen.timerOhneMitteilung}</Text>
             ) : null}
             {rezept ? (

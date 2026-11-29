@@ -749,7 +749,10 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
           zutat_id: z.zutat_id,
           menge: z.einheit === 'nach Geschmack' ? 0 : z.menge,
           einheit: z.einheit,
-          ...(typeof z.original === 'string' && z.original.trim() ? { original: z.original.trim().slice(0, 160) } : {}),
+          // Erst kürzen, dann trimmen: Sonst bliebe ein Leerzeichen am Ende, das erst das nächste Laden entfernt.
+          ...(typeof z.original === 'string' && z.original.slice(0, 160).trim()
+            ? { original: z.original.slice(0, 160).trim() }
+            : {}),
         }))
     : [];
   const { frei, freieIds } = freieZeilen(r.freie_zutaten, r.freie_ids);
@@ -758,7 +761,8 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
         .filter((s) => s && typeof s.text === 'string' && s.text.trim())
         .map((s) => ({
           text: s.text.trim(),
-          ...(typeof s.timer_sekunden === 'number' && s.timer_sekunden > 0
+          // Erst runden, dann prüfen: 0,4 Sekunden würden sonst als 0 gespeichert und erst beim nächsten Laden entfernt.
+          ...(typeof s.timer_sekunden === 'number' && Number.isFinite(s.timer_sekunden) && Math.round(s.timer_sekunden) > 0
             ? { timer_sekunden: Math.round(s.timer_sekunden) }
             : {}),
         }))
@@ -769,12 +773,12 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
   const link = typeof r.quellenlink === 'string' && /^https?:\/\//i.test(r.quellenlink) ? r.quellenlink : undefined;
   return {
     id: r.id,
-    titel: titel.slice(0, 120),
+    titel: titel.slice(0, 120).trim(),
     schwerpunkt: [],
     ernaehrung: texte(r.ernaehrung),
     tags: [],
     mahlzeit: r.mahlzeit && MAHLZEITEN.includes(r.mahlzeit) ? r.mahlzeit : 'Abendessen',
-    minuten: typeof r.minuten === 'number' && r.minuten > 0 ? Math.round(r.minuten) : 0,
+    minuten: typeof r.minuten === 'number' && Number.isFinite(r.minuten) && r.minuten > 0 ? Math.round(r.minuten) : 0,
     portionen: begrenzeRezeptportionen(typeof r.portionen === 'number' ? r.portionen : 2),
     zutaten,
     schritte,

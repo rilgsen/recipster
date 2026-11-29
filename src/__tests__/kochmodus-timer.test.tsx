@@ -284,7 +284,7 @@ describe('Timer und Mitteilung am echten Bildschirm (K2, K3)', () => {
     await waitFor(() => expect([...beimSystem]).toEqual([neu.id]));
   });
 
-  it('legt keinen zweiten Timer an, wenn ein wartender Tipp erst nach dem Beenden des ersten ankommt (K2)', async () => {
+  it('verwirft einen zweiten Tipp, solange der erste noch auf die Erlaubnis wartet, und legt nur einen Timer an (K2)', async () => {
     await speichere({ plan: [eintrag('p1', OMELETT)] });
     await renderRouter('./src/app', { initialUrl: `/kochen/${OMELETT}?plan=p1` });
     await fireEvent.press(await screen.findByText(de.kochen.weiter));

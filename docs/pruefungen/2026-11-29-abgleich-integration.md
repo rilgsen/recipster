@@ -24,7 +24,19 @@ Wie geprüft: Ich habe jeden Befund am zusammengeführten Code und an der Spec n
 | Freie Zeilen: Editor (Bereich 4) und Einkauf (Bereich 2) wirken erst zusammen. | Test über den ganzen Weg: Liste abhaken und abschließen, im Editor eine gleichlautende Zeile davor löschen, Liste prüfen, Text ändern, Stand zurückgesetzt. |
 | Laden alter Stände über alle Bereiche (Haken Datenstand 2, freie Zeilen ohne Kennung, alte Timer). | Test: ein Ladevorgang wandelt alles um, ein zweites Laden ändert nichts. |
 
-Testbestand: Basis 446 Tests, Bereiche 480, 489, 478, 486 und 498, Integrationsstand 655. Kein Test ist verloren. Fünf Testnamen der Basis fehlen, weil Bereich 2 und 3 sie bewusst ersetzt haben (Umbenennung mit erweiterter Prüfung, im Diff nachgesehen).
+Testbestand: Basis 446 Tests, Bereiche 480, 489, 478, 486 und 498, Integrationsstand 669. Kein Test ist verloren. Fünf Testnamen der Basis fehlen, weil Bereich 2 und 3 sie bewusst ersetzt haben (Umbenennung mit erweiterter Prüfung, im Diff nachgesehen).
+
+### Unabhängige Prüfung des Integrationsstands
+
+Ein frischer Prüfer ohne Vorwissen (Claude-Agent, kein anderer Anbieter, kein BMAD-Workflow) hat den gesamten Diff gegen `s3-s7-codex-befunde-2` gelesen, die Tests laufen lassen und eigene Wegwerf-Skripte geschrieben. Kein Blocker, ein wichtiger Befund, vier Hinweise. Alle sind behoben, jeweils mit Test, der ohne die Korrektur scheitert:
+
+| Befund | Stufe | Behebung |
+| --- | --- | --- |
+| Ein eigenes Rezept mit „1/8 TL“ ließ sich im Editor nicht mehr speichern: Das Feld zeigte „0,125“, und das liest `leseMenge` nach I2 als möglichen Tausenderpunkt („Menge fehlt“). „1/3“ wurde zu einer 18-stelligen Zahl, länger als das Feld. | wichtig | `mengeFuersFeld` in `src/lib/import.ts`: Anzeige nach M1, sonst Bruch bis Sechzehntel, immer lesbar und höchstens 7 Zeichen. Test am Editor bis zum gespeicherten Rezept. |
+| Laden war bei beschädigten eigenen Rezepten erst im zweiten Durchlauf fertig (Titel und Originalzeile erst getrimmt, dann gekürzt; Timer erst geprüft, dann gerundet). Der zweite Start hätte die Sicherung der Rohdaten überschrieben. | Hinweis | Erst kürzen, dann trimmen; erst runden, dann prüfen; unendliche Zahlen verworfen. Dazu ein Zufallstest mit 300 beschädigten Rezepten. |
+| Testname in `kochmodus-timer.test.tsx` versprach einen anderen Ablauf als geprüft. | Hinweis | umbenannt |
+| Heute zeigte „ohne Mitteilung“ nur bei abgelehnter, nicht bei nicht verfügbarer Erlaubnis, anders als der Kochmodus (K3, K5). | Hinweis | gleich behandelt, Test |
+| Trennzeichen „ · “ stand in sechs Bildschirmen fest im Code (S1-2). | Hinweis | `de.zeichen.trenner` |
 
 ## 2 Codex, Teil A (Spec)
 

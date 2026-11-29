@@ -149,7 +149,7 @@ export function Planblatt({ datum, tagName, onSchliessen }: Props) {
                     ...aktuell.schwerpunkt.map(schwerpunktName),
                   ]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .join(de.zeichen.trenner)}
                 </Text>
                 <Text style={[styles.klein, { color: farben.primaer }]}>
                   {de.woche.imVorrat(zutatenImVorrat(aktuell, zustand.vorrat, katalog))}

@@ -1,5 +1,5 @@
 import { inBasiseinheit, type Rezepteinheit, type Zutat } from './katalog';
-import { begrenzeRezeptportionen, MAX_REZEPTPORTIONEN } from './mengen';
+import { begrenzeRezeptportionen, formatiereZahl, MAX_REZEPTPORTIONEN } from './mengen';
 
 /**
  * Link-Import (Spec Abschnitt 3, Regeln I1 bis I4). Alles hier ist reine Logik ohne Netz:
@@ -827,6 +827,36 @@ export function schlageVor(zeile: string, katalog: readonly Zutat[]): Vorschlag 
 export function leseMenge(text: string): number {
   const zahl = leseZahl(text);
   return zahl && !zahl.unsicher && zahl.rest.trim() === '' && !/[-–]|bis/.test(text) ? zahl.zahl : Number.NaN;
+}
+
+/**
+ * Text für ein Mengenfeld im Editor. Er muss sich mit `leseMenge` wieder genau so lesen lassen, sonst
+ * meldet ein unverändertes Rezept beim Speichern „Menge fehlt“. Vorrang hat die Anzeige nach M1
+ * („2,5“, „1 ½“). „0,125“ ginge nicht, weil drei Stellen nach dem Komma ein Tausenderpunkt sein können (I2):
+ * Dann folgt ein Bruch bis Sechzehntel („1/8“, „1 1/3“), zuletzt die Zahl auf zwei Stellen gerundet.
+ * Der Text passt immer in das Mengenfeld (`MAX_MENGENTEXT` Zeichen).
+ */
+export const MAX_MENGENTEXT = 7;
+
+export function mengeFuersFeld(menge: number, einheit?: Rezepteinheit): string {
+  // Der Text muss außerdem ins Mengenfeld passen, sonst schneidet das Feld ihn ab.
+  const gleich = (text: string) => text.length <= MAX_MENGENTEXT && Math.abs(leseMenge(text) - menge) < 1e-9;
+  const anzeige = formatiereZahl(menge, einheit);
+  if (gleich(anzeige)) {
+    return anzeige;
+  }
+  const ganz = Math.floor(menge);
+  const rest = menge - ganz;
+  for (let nenner = 2; nenner <= 16; nenner += 1) {
+    const zaehler = Math.round(rest * nenner);
+    if (zaehler > 0 && zaehler < nenner && Math.abs(rest * nenner - zaehler) < 1e-6) {
+      const bruch = `${ganz > 0 ? `${ganz} ` : ''}${zaehler}/${nenner}`;
+      if (gleich(bruch)) {
+        return bruch;
+      }
+    }
+  }
+  return formatiereZahl(Math.round(menge * 100) / 100, einheit);
 }
 
 /**

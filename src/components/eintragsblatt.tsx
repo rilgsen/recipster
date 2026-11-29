@@ -169,7 +169,7 @@ export function Eintragsblatt({ eintrag, heute, onSchliessen, onGekocht }: Props
                 return (
                   <Chip
                     key={tag}
-                    titel={doppelt ? `${name} · ${de.woche.schonGeplant}` : name}
+                    titel={doppelt ? `${name}${de.zeichen.trenner}${de.woche.schonGeplant}` : name}
                     beschriftung={doppelt ? de.woche.schonGeplantTag(name) : undefined}
                     aktiv={tag === eintrag.datum}
                     onPress={() => {

@@ -32,7 +32,7 @@ export function Rezeptkarte({ rezept, onPress, zusatz }: Props) {
       <Rezeptbild rezept={rezept} art="klein" />
       <View style={styles.text}>
         <Text style={styles.titel}>{rezept.titel}</Text>
-        <Text style={styles.angaben}>{angaben.join(' · ')}</Text>
+        <Text style={styles.angaben}>{angaben.join(de.zeichen.trenner)}</Text>
         {zusatz ? <Text style={[styles.zusatz, { color: farben.primaer }]}>{zusatz}</Text> : null}
       </View>
     </Pressable>
