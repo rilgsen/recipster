@@ -9,6 +9,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { Timerabgleich } from '@/components/timerabgleich';
 import { Basis, Schrift } from '@/constants/theme';
 import { de } from '@/i18n/de';
 import { richteMitteilungenEin } from '@/lib/mitteilungen';
@@ -77,6 +78,7 @@ export default function RootLayout() {
         />
       </Stack>
       <Erstauswahl />
+      <Timerabgleich />
     </ZustandsAnbieter>
   );
 }

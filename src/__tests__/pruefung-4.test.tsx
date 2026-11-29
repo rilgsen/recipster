@@ -14,10 +14,8 @@ import {
   schlageVor,
   zerlegeZutat,
 } from '@/lib/import';
-import { beendeTimerVon } from '@/lib/kochtimer';
 import * as mitteilungen from '@/lib/mitteilungen';
 import { alsKarte, MITGELIEFERTE_REZEPTE, MITGELIEFERTE_ZUTATEN, type Rezept } from '@/lib/rezepte';
-import { istGestartet, leereStarts, merkeStart } from '@/lib/timer';
 import { ausGespeichertem, STARTZUSTAND, type Zustand } from '@/lib/zustand';
 
 /**
@@ -31,8 +29,10 @@ jest.mock('expo-font', () => ({ ...jest.requireActual('expo-font'), useFonts: ()
 jest.mock('@/lib/mitteilungen', () => ({
   richteMitteilungenEin: jest.fn(),
   holeErlaubnis: jest.fn(async () => 'ja'),
-  planeMitteilung: jest.fn(async () => 'm-1'),
-  storniereMitteilung: jest.fn(),
+  leseErlaubnis: jest.fn(async () => 'ja'),
+  planeMitteilung: jest.fn(async () => true),
+  storniereMitteilung: jest.fn(async () => true),
+  ausstehendeMitteilungen: jest.fn(async () => []),
 }));
 
 // Der erste gerenderte Test lädt alle Bildschirme und braucht dafür länger als die Vorgabe.
@@ -43,6 +43,22 @@ const HEUTE = alsTag(new Date());
 const katalog = alsKarte(MITGELIEFERTE_ZUTATEN);
 const rezeptNach = alsKarte(MITGELIEFERTE_REZEPTE);
 const mock = mitteilungen as jest.Mocked<typeof mitteilungen>;
+
+/** Nachbau der beim System ausstehenden Mitteilungen: planen legt ab, stornieren nimmt weg. */
+const beimSystem = new Set<string>();
+function systemNachbauen() {
+  beimSystem.clear();
+  mock.leseErlaubnis.mockImplementation(async () => 'ja');
+  mock.planeMitteilung.mockImplementation(async (kennung: string) => {
+    beimSystem.add(kennung);
+    return true;
+  });
+  mock.storniereMitteilung.mockImplementation(async (kennung: string) => {
+    beimSystem.delete(kennung);
+    return true;
+  });
+  mock.ausstehendeMitteilungen.mockImplementation(async () => [...beimSystem]);
+}
 const OMELETT = 'omelett-spinat-feta';
 const LACHS = 'lachs-brokkoli-zitronenbutter';
 
@@ -91,9 +107,8 @@ const eierJeTermin = berechneEinkaufsliste({
 beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks();
-  leereStarts();
   mock.holeErlaubnis.mockImplementation(async () => 'ja');
-  mock.planeMitteilung.mockImplementation(async () => 'm-1');
+  systemNachbauen();
 });
 
 describe('Einkaufsrest beim Wechsel des Zeitraums (E4, E5)', () => {
@@ -198,49 +213,52 @@ describe('Abschluss bei Zutaten, die sich nicht berechnen lassen', () => {
   });
 });
 
-describe('Timer: Mitteilung sofort gemerkt (K2, K3)', () => {
+describe('Timer: Kennung und Mitteilung (K2, K3)', () => {
   const zumTimer = async () => {
     await fireEvent.press(await screen.findByText(de.kochen.weiter));
   };
 
-  it('startet denselben Schritt nicht zweimal, solange der Bildschirm den Timer noch nicht zeigt', async () => {
+  it('startet denselben Schritt nicht zweimal, auch bei zwei Tipps vor dem nächsten Zeichnen', async () => {
     await speichere({ plan: [eintrag('p1', OMELETT)] });
     await renderRouter('./src/app', { initialUrl: `/kochen/${OMELETT}?plan=p1` });
     await zumTimer();
     const start = await screen.findByText(/Timer starten/);
-    // Der Timer gilt als gestartet, bevor der Bildschirm ihn zeigt: wie direkt nach der Planungsantwort.
-    merkeStart(OMELETT, 1, 'm-0');
-    await fireEvent.press(start);
+    // Beide Tipps treffen denselben, noch nicht neu gezeichneten Knopf.
     await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      fireEvent.press(start);
+      fireEvent.press(start);
     });
-    // Nicht einmal die Erlaubnis wird neu abgefragt: Der Tipp tut nichts.
-    expect(mock.holeErlaubnis).toHaveBeenCalledTimes(1);
-    expect(mock.planeMitteilung).not.toHaveBeenCalled();
+    await bis(async () => expect((await gespeichert()).timer).toHaveLength(1));
+    await waitFor(() => expect(mock.planeMitteilung).toHaveBeenCalledTimes(1));
+    expect(beimSystem.size).toBe(1);
   });
 
-  it('merkt die Mitteilung beim Start und gibt den Schritt nach dem Beenden wieder frei', async () => {
+  it('plant die Mitteilung unter der Kennung des gespeicherten Timers und storniert sie beim Beenden', async () => {
     await speichere({ plan: [eintrag('p1', OMELETT)] });
     await renderRouter('./src/app', { initialUrl: `/kochen/${OMELETT}?plan=p1` });
     await zumTimer();
     await fireEvent.press(await screen.findByText(/Timer starten/));
+    await bis(async () => expect((await gespeichert()).timer[0]?.mitteilung).toBe('geplant'));
+    const timer = (await gespeichert()).timer[0];
+    // Vor dem Beenden: Die Mitteilung liegt beim System unter der Kennung des Timers.
+    expect(mock.planeMitteilung.mock.calls[0][0]).toBe(timer.id);
+    expect([...beimSystem]).toEqual([timer.id]);
+    expect(timer.planId).toBe('p1');
     await fireEvent.press(await screen.findByText(de.kochen.timerStopp));
-    expect(mock.storniereMitteilung).toHaveBeenCalledWith('m-1');
-    expect(istGestartet(OMELETT, 1)).toBe(false);
+    await waitFor(() => expect(mock.storniereMitteilung).toHaveBeenCalledWith(timer.id));
+    expect(beimSystem.size).toBe(0);
+    // Der Schritt ist wieder frei.
     await fireEvent.press(await screen.findByText(/Timer starten/));
     await waitFor(() => expect(mock.planeMitteilung).toHaveBeenCalledTimes(2));
   });
 
-  it('storniert beim Abschluss auch eine Mitteilung, die der übergebene Stand noch nicht kennt', () => {
-    merkeStart(OMELETT, 1, 'frisch-1');
-    merkeStart('anderes', 0, 'fremd-1');
-    // „Fertig gekocht“ arbeitet mit dem Stand vor dem letzten Zeichnen: Dort fehlt der neue Timer.
-    beendeTimerVon(OMELETT, []);
-    expect(mock.storniereMitteilung).toHaveBeenCalledWith('frisch-1');
-    expect(mock.storniereMitteilung).not.toHaveBeenCalledWith('fremd-1');
-    expect(istGestartet(OMELETT, 1)).toBe(false);
-    expect(istGestartet('anderes', 0)).toBe(true);
+  it('storniert beim Start eine Mitteilung, deren Timer nie gespeichert wurde', async () => {
+    // Die App wurde beendet, nachdem die Mitteilung geplant, aber bevor der Timer gesichert war.
+    beimSystem.add('verwaist-1');
+    await speichere({ plan: [eintrag('p1', OMELETT)] });
+    await renderRouter('./src/app', { initialUrl: '/' });
+    await waitFor(() => expect(mock.storniereMitteilung).toHaveBeenCalledWith('verwaist-1'));
+    expect(beimSystem.size).toBe(0);
   });
 });
 
@@ -266,8 +284,8 @@ describe('Hinweise zu Mitteilungen folgen der aktuellen Erlaubnis (K3)', () => {
     await speichere({
       plan: [eintrag('p1', OMELETT)],
       timer: [
-        { rezeptId: OMELETT, schritt: 1, endeMs: Date.now() + 600_000, dauer: 600, mitteilungId: 'alt-1' },
-        { rezeptId: LACHS, schritt: 0, endeMs: Date.now() + 900_000, dauer: 900, mitteilungId: 'alt-2' },
+        { id: 'alt-1', rezeptId: OMELETT, schritt: 1, endeMs: Date.now() + 600_000, dauer: 600, mitteilung: 'geplant' },
+        { id: 'alt-2', rezeptId: LACHS, schritt: 0, endeMs: Date.now() + 900_000, dauer: 900, mitteilung: 'geplant' },
       ],
     });
     await renderRouter('./src/app', { initialUrl: `/kochen/${OMELETT}?plan=p1` });
