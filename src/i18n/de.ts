@@ -241,7 +241,14 @@ export const de = {
       zuGross: 'Diese Seite ist zu groß zum Einlesen. Du kannst das Rezept unten von Hand eintragen.',
       keineDaten:
         'Auf dieser Seite hat die App kein Rezept zum Einlesen gefunden. Du kannst es unten von Hand eintragen.',
+      herkunft:
+        'Die Seite hat nicht verraten, von welcher Adresse das Rezept am Ende kam. Ohne sichere Quelle übernimmt die App nichts. Öffne das Rezept im Browser und kopiere den Link aus der Adresszeile.',
     },
+    mehrere: 'Auf dieser Seite stehen mehrere Rezepte. Welches möchtest du übernehmen?',
+    importWartet:
+      'Das Rezept von der Seite ist da. Du hast inzwischen etwas geändert. Soll das Rezept von der Seite deinen Entwurf ersetzen?',
+    importErsetzen: 'Entwurf ersetzen',
+    importBehalten: 'Meinen Entwurf behalten',
     gefunden: (zugeordnet: number, frei: number) =>
       `Gefunden. ${zugeordnet} ${zugeordnet === 1 ? 'Zutat ist' : 'Zutaten sind'} zugeordnet, ${frei} ${frei === 1 ? 'bleibt' : 'bleiben'} freier Text. Bitte prüfe alles, bevor du speicherst.`,
     name: 'Titel',
@@ -261,10 +268,22 @@ export const de = {
     schrittHinzu: 'Schritt hinzufügen',
     entfernen: 'Entfernen',
     speichern: 'Speichern',
-    unvollstaendig: 'Es fehlt noch ein Titel und mindestens eine Zutat oder ein Schritt.',
+    titelFehlt: 'Es fehlt noch ein Titel.',
+    inhaltFehlt: 'Es fehlt noch mindestens eine Zutat oder ein Schritt.',
     mengeFehlt:
       'Bei mindestens einer Zutat fehlt die Menge. Trag eine Zahl ein, zum Beispiel 200, 1,5 oder 1/2, oder wähle „nach Geschmack“.',
     portionenPruefen: 'Die Seite nennt keine eindeutige Portionszahl. Bitte prüfe sie.',
+    portionenZuViele: (genannt: number, hoechstens: number) =>
+      `Die Seite nennt ${genannt} Portionen. Ein Rezept kann höchstens ${hoechstens} haben. Die Mengen gelten aber für ${genannt} Portionen: Passe Mengen und Portionen an, bevor du speicherst.`,
+    portionenStimmen: 'Portionen stimmen',
+    portionenOffen: 'Bitte bestätige zuerst die Portionen, für die die Mengen gelten.',
+    schrittMenge: 'Dieser Schritt nennt eine feste Menge. Sie wird bei anderer Portionszahl nicht umgerechnet.',
+    schritteMitMenge: (anzahl: number) =>
+      anzahl === 1
+        ? 'Ein Schritt nennt eine feste Menge, die nicht umgerechnet wird.'
+        : `${anzahl} Schritte nennen feste Mengen, die nicht umgerechnet werden.`,
+    zutatFehlt: (text: string) =>
+      `Diese Zutat gibt es im Katalog nicht mehr${text ? `: ${text}` : ''}. Sie bleibt gespeichert, wie sie ist. Du kannst sie als freien Text behalten, neu zuordnen oder entfernen.`,
     gekuerzt: 'Das Rezept ist sehr lang. Die App hat nicht alle Zeilen oder nicht den ganzen Text übernommen.',
     loeschen: 'Rezept löschen',
     loeschenFrage: 'Wirklich löschen? Das lässt sich nicht zurücknehmen.',

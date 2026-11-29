@@ -1,10 +1,14 @@
-import { leseSeite, pruefeAdresse, type Importfehler, type Rohrezept } from './import';
+import { pruefeAdresse, waehleRezept, type Importfehler, type Rohrezept } from './import';
 
 const ZEIT_MS = 15_000;
 /** Mehr liest die App von einer Seite nicht ein. Rezeptseiten sind deutlich kleiner. */
 export const MAX_ZEICHEN = 3_000_000;
 
-export type Importergebnis = { rezept: Rohrezept; link: string } | { fehler: Importfehler };
+export type Importergebnis =
+  | { rezept: Rohrezept; link: string }
+  /** Die Seite enthält mehrere Rezepte, und der Link zeigt auf keines davon eindeutig (I1). */
+  | { auswahl: Rohrezept[]; link: string }
+  | { fehler: Importfehler };
 
 /**
  * Ruft genau die eine Seite ab, die der Nutzer angegeben hat, und liest ihre Rezeptdaten (I1, I4).
@@ -19,7 +23,7 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
   const abbruch = new AbortController();
   const uhr = setTimeout(() => abbruch.abort(), ZEIT_MS);
   let html: string;
-  let quelle = link;
+  let quelle: string | null;
   try {
     const antwort = await fetch(link, { signal: abbruch.signal, headers: { Accept: 'text/html' } });
     if (!antwort.ok) {
@@ -37,16 +41,25 @@ export async function importiere(eingabe: string): Promise<Importergebnis> {
       return { fehler: 'zuGross' };
     }
     html = text;
-    // Nach einer Weiterleitung ist die Quelle die Adresse, von der die Daten wirklich kamen (I4).
-    quelle = (typeof antwort.url === 'string' && pruefeAdresse(antwort.url)) || link;
+    // Die Quelle ist die Adresse, von der die Daten wirklich kamen (I4), auch nach einer Weiterleitung.
+    // Nennt die Antwort keine verwendbare Endadresse, gilt die Eingabe nur, wenn die Antwort ausdrücklich
+    // nicht weitergeleitet wurde. Sonst ist die Herkunft unbestätigt, und es wird nichts übernommen.
+    const ohneAngabe = typeof antwort.url !== 'string' || antwort.url === '';
+    quelle = ohneAngabe ? (antwort.redirected === false ? link : null) : pruefeAdresse(antwort.url);
   } catch {
     return { fehler: 'netz' };
   } finally {
     clearTimeout(uhr);
   }
   try {
-    const rezept = leseSeite(html);
-    return rezept ? { rezept, link: quelle } : { fehler: 'keineDaten' };
+    const wahl = waehleRezept(html, quelle ?? link);
+    if (!wahl) {
+      return { fehler: 'keineDaten' };
+    }
+    if (quelle === null) {
+      return { fehler: 'herkunft' };
+    }
+    return 'rezept' in wahl ? { rezept: wahl.rezept, link: quelle } : { auswahl: wahl.auswahl, link: quelle };
   } catch {
     return { fehler: 'keineDaten' };
   }

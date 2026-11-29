@@ -740,9 +740,10 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
           zutat_id: z.zutat_id,
           menge: z.einheit === 'nach Geschmack' ? 0 : z.menge,
           einheit: z.einheit,
+          ...(typeof z.original === 'string' && z.original.trim() ? { original: z.original.trim().slice(0, 160) } : {}),
         }))
     : [];
-  const frei = texte(r.freie_zutaten);
+  const { frei, freieIds } = freieZeilen(r.freie_zutaten, r.freie_ids);
   const schritte = Array.isArray(r.schritte)
     ? r.schritte
         .filter((s) => s && typeof s.text === 'string' && s.text.trim())
@@ -770,8 +771,38 @@ export function pruefeEigenesRezept(roh: unknown): Rezept | null {
     schritte,
     quelle: link ? 'import' : 'eigen',
     ...(link ? { quellenlink: link } : {}),
-    ...(frei.length > 0 ? { freie_zutaten: frei } : {}),
+    ...(frei.length > 0 ? { freie_zutaten: frei, freie_ids: freieIds } : {}),
   };
+}
+
+/**
+ * Freie Zeilen eines eigenen Rezepts mit ihren Kennungen (E7). Leere Zeilen fallen weg, ihre Kennung mit.
+ * Fehlt eine Kennung, entsteht sie rein aus Stelle und Text („2:Kresse“), dem Schlüssel, unter dem
+ * ältere Stände den Einkaufsstatus führen. Doppelte Kennungen bekommen „#2“, „#3“ angehängt.
+ */
+function freieZeilen(texte: unknown, ids: unknown): { frei: string[]; freieIds: string[] } {
+  const frei: string[] = [];
+  const freieIds: string[] = [];
+  const liste = Array.isArray(texte) ? texte : [];
+  const kennungen = Array.isArray(ids) ? ids : [];
+  liste.forEach((text, stelle) => {
+    if (typeof text !== 'string' || !text.trim()) {
+      return;
+    }
+    const sauber = text.trim();
+    const gegeben = kennungen[stelle];
+    let id = typeof gegeben === 'string' && gegeben.trim() ? gegeben.trim() : `${frei.length}:${sauber}`;
+    if (freieIds.includes(id)) {
+      let nummer = 2;
+      while (freieIds.includes(`${id}#${nummer}`)) {
+        nummer += 1;
+      }
+      id = `${id}#${nummer}`;
+    }
+    frei.push(sauber);
+    freieIds.push(id);
+  });
+  return { frei, freieIds };
 }
 
 const REIHENFOLGE: Record<Mahlzeit, number> = { Frühstück: 0, Mittagessen: 1, Abendessen: 2, Snack: 3 };

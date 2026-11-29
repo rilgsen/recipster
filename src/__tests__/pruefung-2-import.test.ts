@@ -133,6 +133,8 @@ describe('Abruf mit nachgestellten Antworten (I4)', () => {
   const antwort = (text: string, teile: { ok?: boolean; laenge?: string } = {}) =>
     ({
       ok: teile.ok ?? true,
+      // Ohne Weiterleitung kommt die Antwort von der abgerufenen Adresse (I4, dritte Prüfrunde).
+      redirected: false,
       headers: { get: (name: string) => (name.toLowerCase() === 'content-length' ? (teile.laenge ?? null) : null) },
       text: async () => text,
     }) as unknown as Response;
